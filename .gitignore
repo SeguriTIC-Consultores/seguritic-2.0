@@ -1,0 +1,32 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.kdbx
+*.credentials
+**/credentials/
+**/secrets/
+**/raw/
+**/exports-unreviewed/
+# Database and backups
+*.sql
+*.sql.gz
+*.sqlite
+*.sqlite3
+*.dump
+*.bak
+*.tar
+*.tar.gz
+*.zip
+# Local environment
+node_modules/
+.venv/
+__pycache__/
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
