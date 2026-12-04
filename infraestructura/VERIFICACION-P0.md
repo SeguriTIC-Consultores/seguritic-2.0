@@ -11,8 +11,8 @@
 ## Resultado de la consola autorizada de pve01
 
 - DATA-HDD activo con 862,1 GiB disponibles y 0,78 % de uso. local-lvm activo con 56,7 GiB disponibles y 56,39 % de uso. Salud física pendiente.
-- El listado de DATA-HDD muestra un archivo de VM100 del 3 de diciembre a las 16:36:18 según el reloj del nodo, de 3.596.912.587 bytes. Quedan pendientes el estado final de la tarea, la integridad y la restauración.
-- El historial muestra tareas vzdump para VM100 y VM101. La tarea de VM101 empezó a las 16:37:25 según el nodo, con estado final pendiente de obtener. En esa captura no figura archivo de VM101 ni VM102 en DATA-HDD. La consulta de jobs no mostró filas.
+- El listado de DATA-HDD muestra un archivo de VM100 del 3 de diciembre a las 16:36:18 según el reloj del nodo, de 3.596.912.587 bytes. La tarea terminó con estado OK. Quedan pendientes la integridad y la restauración.
+- El historial muestra tareas vzdump para VM100 y VM101. La tarea de VM101 empezó a las 16:37:25 según el nodo, y terminó con unexpected status. El último mensaje del log muestra 44 % (35,6 GiB de 80 GiB), sin error explícito ni cierre. Correlacionar el intervalo de la tarea con el journal del nodo para identificar la causa. En esa captura no figura archivo de VM101 ni VM102 en DATA-HDD. La consulta de jobs no mostró filas.
 - VM102 estaba en ejecución y tiene onboot: 1. Quedan pendientes el estado y la habilitación de tailscaled dentro de la VM.
 
 Para consultar el resultado sin truncar el UPID, ejecutar `pvesh get /nodes/pve01/tasks --typefilter vzdump --limit 10 --output-format json-pretty`. Usar el UPID completo de cada tarea en `pvesh get "/nodes/pve01/tasks/$UPID/status"` y, si el resultado indica error, en `pvesh get "/nodes/pve01/tasks/$UPID/log" --limit 100`.
