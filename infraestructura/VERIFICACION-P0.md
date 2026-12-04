@@ -15,6 +15,8 @@
 - El historial muestra tareas vzdump para VM100 y VM101. La tarea de VM101 empezó a las 16:37:25 según el nodo, y terminó con unexpected status. El último mensaje del log muestra 44 % (35,6 GiB de 80 GiB), sin error explícito ni cierre. Correlacionar el intervalo de la tarea con el journal del nodo para identificar la causa. En esa captura no figura archivo de VM101 ni VM102 en DATA-HDD. La consulta de jobs no mostró filas.
 - VM102 estaba en ejecución y tiene onboot: 1. Quedan pendientes el estado y la habilitación de tailscaled dentro de la VM.
 
+El reintento autorizado de VM101 desde la interfaz de Proxmox, el 3 de diciembre a las 21:52 según el nodo, terminó con TASK OK en 3 min 28 s. Destino DATA-HDD, modo Snapshot, compresión ZSTD. El registro reportó 12,05 GB de archivo. Integridad y restauración pendientes.
+
 Para consultar el resultado sin truncar el UPID, ejecutar `pvesh get /nodes/pve01/tasks --typefilter vzdump --limit 10 --output-format json-pretty`. Usar el UPID completo de cada tarea en `pvesh get "/nodes/pve01/tasks/$UPID/status"` y, si el resultado indica error, en `pvesh get "/nodes/pve01/tasks/$UPID/log" --limit 100`.
 
 ## Consultas de solo lectura
