@@ -1,4 +1,4 @@
-"""Reglas candidatas para una app Frappe en el sitio de pruebas."""
+"""Revisión administrativa de servicios en Frappe Helpdesk."""
 
 from html import escape
 
@@ -22,14 +22,44 @@ def validar_guardado(doc, method=None):
     anterior = doc.get_doc_before_save()
     origen = anterior.status if anterior else None
     destino = doc.status
-    if origen == destino:
-        return
     if doc.flags.get("seguritic_revision") is _REVISION_AUTORIZADA:
+        return
+    if origen == destino:
+        if origen in {FINALIZADO, CORRECCION} and doc.has_value_changed("custom_observaciones_tecnicas"):
+            frappe.throw("Usa la acción de revisión para modificar las observaciones.", frappe.PermissionError)
         return
     if origen in {FINALIZADO, CORRECCION} or destino == CORRECCION:
         frappe.throw("Usa la acción de revisión de SeguriTIC.", frappe.PermissionError)
     if destino == FINALIZADO and origen != "En sitio":
         frappe.throw("La finalización técnica requiere que el servicio esté en sitio.")
+
+
+def _acciones(doc, actor, roles):
+    if doc.status == FINALIZADO and (actor == "Administrator" or "Agent Manager" in roles):
+        return ["devolver", "aprobar"]
+    if doc.status == CORRECCION and "Agent" in roles and _asignacion(doc, actor):
+        return ["corregir"]
+    return []
+
+
+def _asignacion(doc, actor, *, bloquear=False):
+    return frappe.db.get_value("ToDo", {
+        "reference_type": "HD Ticket",
+        "reference_name": doc.name,
+        "allocated_to": actor,
+        "status": "Open",
+    }, "name", for_update=bloquear)
+
+
+@frappe.whitelist(methods=["GET"])
+def acciones_disponibles(ticket: str):
+    doc = frappe.get_doc("HD Ticket", ticket)
+    doc.check_permission("read")
+    actor = frappe.session.user
+    return {
+        "acciones": _acciones(doc, actor, set(frappe.get_roles(actor))) if doc.has_permission("write") else [],
+        "version": str(doc.modified),
+    }
 
 
 @frappe.whitelist(methods=["POST"])
@@ -44,13 +74,7 @@ def revisar(ticket: str, accion: str, version: str, observacion: str = ""):
     doc.check_permission("write")
     roles = set(frappe.get_roles(actor))
     if accion == "corregir":
-        asignacion = frappe.db.get_value("ToDo", {
-            "reference_type": "HD Ticket",
-            "reference_name": doc.name,
-            "allocated_to": actor,
-            "status": "Open",
-        }, "name", for_update=True)
-        if "Agent" not in roles or not asignacion:
+        if "Agent" not in roles or not _asignacion(doc, actor, bloquear=True):
             frappe.throw("La corrección corresponde al técnico asignado.", frappe.PermissionError)
     elif actor != "Administrator" and "Agent Manager" not in roles:
         frappe.throw("La revisión requiere el rol Agent Manager.", frappe.PermissionError)

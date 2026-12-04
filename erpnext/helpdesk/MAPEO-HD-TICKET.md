@@ -30,8 +30,18 @@ El resultado incluye nombres técnicos y tipos de campos, además del catálogo 
 
 La prueba inicial usó un perfil administrador. La segunda prueba usó Agent y Agent Manager con una regla temporal en consola. Verificó la devolución con motivo, el reenvío por el agente asignado y el cierre exclusivo del gestor después de la corrección, con reversión al terminar. [Resultado en #8](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/8#issuecomment-7414162820).
 
-## Candidato para el sitio aislado
+## Aplicación para el sitio aislado
 
-`revision_servidor.py` está listo para incorporar a una app Frappe del entorno de pruebas. En el `hooks.py` de esa app, agregar `<app>.revision_servidor.validar_guardado` al evento `validate` de `HD Ticket`, conservando los ganchos existentes. Configurar el estado En corrección antes de habilitar las acciones y verificar su efecto sobre SLA. El formulario debe enviar POST a `/api/method/<app>.revision_servidor.revisar` con `ticket`, `accion`, `version` (valor actual de `modified`) y `observacion` para devolución o corrección.
+La carpeta `seguritic_revision` contiene el paquete Frappe. Incluye el gancho de validación de `HD Ticket`, las acciones del formulario de Desk y una API autenticada para conectar otros clientes más adelante. La interfaz Vue de Helpdesk y WhatsApp todavía requieren su propia integración.
 
-Antes de activar el candidato fuera del clon, comprobar el guardado directo desde portal y API, las acciones de Helpdesk que escriben por otras rutas, los permisos de escritura por rol y dos solicitudes contra la misma versión. Si hay que revertir, retirar el gancho y las acciones solo en el clon y restaurar su configuración de estados.
+En el clon, incorporar el paquete al Bench usando la imagen de pruebas y registrar `seguritic_revision` como app del Bench. Los contenedores que comparten el sitio deben usar la misma imagen. Crear o verificar el estado En corrección con un gestor, decidir su categoría de SLA, ejecutar `bench --site SITIO_AISLADO install-app seguritic_revision` y comprobar la disponibilidad de los archivos públicos. La instalación no crea estados ni modifica permisos de usuarios.
+
+| Acción | API | Comprobación |
+| --- | --- | --- |
+| Consultar acciones | GET `/api/method/seguritic_revision.revision_servidor.acciones_disponibles` | Enviar `ticket`. Devuelve acciones para la sesión y la versión actual. |
+| Ejecutar acción | POST `/api/method/seguritic_revision.revision_servidor.revisar` | Enviar `ticket`, `accion`, `version` y `observacion` para devolución o corrección. |
+| Probar cierre o edición directa | Formulario Desk y API de documentos | Verificar que el flujo protegido exige las acciones de revisión, mientras un ticket de soporte común conserva su comportamiento. |
+
+Para la aceptación en el clon, usar un agente asignado, un segundo agente y un gestor. Probar que dos solicitudes con la misma versión no confirmen dos cambios y verificar en el historial el motivo y las observaciones anteriores. Comprobar los caminos de escritura propios de Helpdesk y el efecto sobre SLA antes de extender el uso. Para volver atrás, restaurar el clon previo a la instalación y su configuración de estados.
+
+Pruebas locales desde la raíz: `python pruebas/test_revision_servidor.py`. Usan Frappe simulado y comprueban el flujo, visibilidad, permisos, versión anterior y guardado directo.

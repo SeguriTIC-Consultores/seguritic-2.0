@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "seguritic_revision"
+version = "0.1.0"
+description = "Revisión administrativa en SeguriTIC Helpdesk"
+requires-python = ">=3.10"
+
+[tool.setuptools.package-data]
+seguritic_revision = ["modules.txt", "public/js/*.js"]
