@@ -16,8 +16,10 @@ Ejecuta las pruebas en otra terminal. Abre [el panel local](http://127.0.0.1:878
 3. Administración ve el servicio en «Por revisar», lee las observaciones y aprueba. El panel cuenta un cerrado y el historial registra las seis transiciones.
 4. Las pruebas HTTP comprueban acceso, errores, reintentos y acciones que compiten por la misma versión.
 
-La demo reutiliza el validador de #15 y los grupos de estados del panel #16. La identidad se selecciona libremente en el navegador y la simulación mantiene los datos y las claves de idempotencia en memoria de un único proceso. Usa solo datos ficticios. Para un piloto se requieren autenticación real, persistencia transaccional, política de evidencias y revisión de excepciones.
+Para la revisión con coordinación, comprueben quién puede asignar y aprobar, qué observaciones bastan para aceptar el trabajo y qué debe ocurrir cuando hay devolución, falta de GPS o reasignación. Registren cada decisión pendiente en #6 o #8 con el resultado observado y la regla que esperan.
+
+La demo reutiliza el validador de #15 y los grupos de estados del panel #16. La identidad se selecciona libremente en el navegador. SQLite local conserva estado, historial y deduplicación en una transacción. Usa solo datos ficticios. Para un piloto con identidades reales se requiere un proveedor autorizado, política de evidencias y revisión de excepciones.
 
 ## Reversión local
 
-Detén el proceso con Ctrl+C. Al reiniciar se recupera el ticket inicial. La demo escucha exclusivamente en loopback y no tiene dependencias, migraciones ni integración con ERPNext o n8n.
+Detén el proceso con Ctrl+C. El archivo `erpnext/helpdesk/demo.sqlite` conserva el estado al reiniciar. Para una sesión nueva, conserva ese archivo y configura `SEGURITIC_DEMO_DB` con una ruta nueva. Puedes configurar `SEGURITIC_DEMO_PORT` para una segunda sesión local. La demo escucha exclusivamente en loopback, usa SQLite incluido en Node.js 24 y no se conecta a ERPNext ni a n8n.

@@ -2,6 +2,8 @@
 
 const { createServer } = require('node:http');
 const { readFileSync } = require('node:fs');
+const { join } = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { validarAccion, ValidationError } = require('./validar-accion.cjs');
 
 const identities = new Map([
@@ -32,30 +34,41 @@ function send(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function createDemoServer() {
+function createDemoServer({ database = ':memory:' } = {}) {
   const page = readFileSync(require.resolve('./demo.html'));
-  const tickets = new Map([['DEMO-001', {
+  const db = new DatabaseSync(database);
+  db.exec(`
+    PRAGMA busy_timeout = 3000;
+    CREATE TABLE IF NOT EXISTS services (id TEXT PRIMARY KEY, snapshot TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS events (key TEXT PRIMARY KEY, fingerprint TEXT NOT NULL, result TEXT NOT NULL);
+  `);
+  const seed = {
     id: 'DEMO-001', subject: 'Revisión de cámara IP', status: 'Open',
     assignee: null, version: 0, history: []
-  }]]);
-  const events = new Map();
+  };
+  db.prepare('INSERT OR IGNORE INTO services VALUES (?, ?)').run(seed.id, JSON.stringify(seed));
+  const findTicket = db.prepare('SELECT snapshot FROM services WHERE id = ?');
+  const listTickets = db.prepare('SELECT snapshot FROM services ORDER BY id');
+  const findEvent = db.prepare('SELECT fingerprint, result FROM events WHERE key = ?');
+  const saveTicket = db.prepare('UPDATE services SET snapshot = ? WHERE id = ?');
+  const saveEvent = db.prepare('INSERT INTO events VALUES (?, ?, ?)');
   const canRead = (actor, ticket) => actor.role === 'admin' || ticket.assignee === actor.id;
 
-  // Synchronous read, validation and commit in one process. No await inside this section.
-  function transition(id, actor, body) {
+  function applyTransition(id, actor, body) {
     if (!body || !/^[a-zA-Z0-9-]{1,80}$/.test(body.eventId ?? '') ||
         typeof body.eventId !== 'string' || !Number.isSafeInteger(body.version)) {
       fail(400, 'EVENTO_INVALIDO');
     }
-    const ticket = tickets.get(id);
+    const row = findTicket.get(id);
+    const ticket = row && JSON.parse(row.snapshot);
     if (!ticket || !canRead(actor, ticket)) fail(404, 'SERVICIO_NO_ENCONTRADO');
     const { action, eventId, version, assignee, lat, lon, observaciones } = body;
     const key = JSON.stringify([actor.id, eventId]);
     const fingerprint = JSON.stringify([id, action, version, assignee, lat, lon, observaciones]);
-    const previous = events.get(key);
+    const previous = findEvent.get(key);
     if (previous) {
       if (previous.fingerprint !== fingerprint) fail(409, 'EVENTO_REUTILIZADO');
-      return previous.result;
+      return JSON.parse(previous.result);
     }
     if (ticket.version !== version) fail(409, 'VERSION_DESACTUALIZADA');
     const now = new Date();
@@ -82,12 +95,25 @@ function createDemoServer() {
       ...ticket, ...update, version: ticket.version + 1,
       history: [...ticket.history, { action, actor: actor.id, at: now.toISOString(), status: update.status }]
     };
-    tickets.set(id, result);
-    events.set(key, { fingerprint, result });
+    const snapshot = JSON.stringify(result);
+    saveTicket.run(snapshot, id);
+    saveEvent.run(key, fingerprint, snapshot);
     return result;
   }
 
-  return createServer(async (req, res) => {
+  function transition(id, actor, body) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = applyTransition(id, actor, body);
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  const server = createServer(async (req, res) => {
     try {
       if (req.method === 'GET' && req.url === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -96,7 +122,8 @@ function createDemoServer() {
       const actor = identities.get(req.headers['x-demo-actor']);
       if (!actor) fail(401, 'IDENTIDAD_DEMO_REQUERIDA');
       if (req.method === 'GET' && req.url === '/api/services') {
-        return send(res, 200, [...tickets.values()].filter(ticket => canRead(actor, ticket)));
+        const tickets = listTickets.all().map(row => JSON.parse(row.snapshot));
+        return send(res, 200, tickets.filter(ticket => canRead(actor, ticket)));
       }
       const match = /^\/api\/services\/([A-Z0-9-]+)\/actions$/.exec(req.url);
       if (req.method === 'POST' && match) {
@@ -111,9 +138,13 @@ function createDemoServer() {
       });
     }
   });
+  server.once('close', () => db.close());
+  return server;
 }
 
 if (require.main === module) {
-  createDemoServer().listen(8787, '127.0.0.1', () => console.log('http://127.0.0.1:8787'));
+  const database = process.env.SEGURITIC_DEMO_DB || join(__dirname, 'demo.sqlite');
+  const port = Number(process.env.SEGURITIC_DEMO_PORT || 8787);
+  createDemoServer({ database }).listen(port, '127.0.0.1', () => console.log('http://127.0.0.1:' + port));
 }
 module.exports = { createDemoServer };

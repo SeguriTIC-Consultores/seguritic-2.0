@@ -2,6 +2,9 @@
 const { beforeEach, afterEach, test } = require('node:test');
 const assert = require('node:assert/strict');
 const { once } = require('node:events');
+const { mkdtempSync, rmSync, rmdirSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
 const { createDemoServer } = require('../erpnext/helpdesk/demo.cjs');
 
 let server;
@@ -99,4 +102,34 @@ test('solo una operación distinta puede confirmar la misma versión', async () 
   assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
   assert.equal(results.find(result => result.status === 409).data.error, 'VERSION_DESACTUALIZADA');
   assert.equal((await call('admin')).data[0].history.length, 1);
+});
+
+test('conserva el estado y los reintentos al reabrir la base local', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'seguritic-demo-'));
+  const database = join(folder, 'demo.sqlite');
+  let persistent;
+  async function start() {
+    persistent = createDemoServer({ database }).listen(0, '127.0.0.1');
+    await once(persistent, 'listening');
+    origin = 'http://127.0.0.1:' + persistent.address().port;
+  }
+  async function stop() {
+    const closed = once(persistent, 'close');
+    persistent.close();
+    await closed;
+  }
+  try {
+    await start();
+    const assigned = await call('admin', assign);
+    assert.equal(assigned.status, 200);
+    await stop();
+    await start();
+    assert.deepEqual((await call('tech-a')).data, [assigned.data]);
+    assert.deepEqual(await call('admin', assign), assigned);
+    assert.equal((await call('tech-a', event('ACEPTAR', 1))).data.status, 'Aceptado');
+  } finally {
+    if (persistent?.listening) await stop();
+    rmSync(database, { force: true });
+    rmdirSync(folder);
+  }
 });
