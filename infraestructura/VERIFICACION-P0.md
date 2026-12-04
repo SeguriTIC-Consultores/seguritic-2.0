@@ -19,6 +19,12 @@ El reintento autorizado de VM101 desde la interfaz de Proxmox, el 3 de diciembre
 
 Para consultar el resultado sin truncar el UPID, ejecutar `pvesh get /nodes/pve01/tasks --typefilter vzdump --limit 10 --output-format json-pretty`. Usar el UPID completo de cada tarea en `pvesh get "/nodes/pve01/tasks/$UPID/status"` y, si el resultado indica error, en `pvesh get "/nodes/pve01/tasks/$UPID/log" --limit 100`.
 
+## Validación de integridad y capacidad
+
+Desde la consola de pve01, zstd -t procesó completos los dos archivos .vma.zst de VM100 y VM101 sin errores. La comprobación valida la lectura y descompresión de ambas copias. Falta restaurar y arrancar las VM en aislamiento y verificar sus aplicaciones.
+
+La muestra del nodo registró 8,4 GiB de RAM disponibles y aproximadamente 56,7 GiB libres en local-lvm. Cada disco virtual tiene 80 GiB nominales. DATA-HDD tenía aproximadamente 850 GiB libres y está configurado como destino de backups. La prueba de restauración queda pendiente de un destino apto para discos de VM, con capacidad y aislamiento confirmados.
+
 ## Consultas de solo lectura
 
 Desde Windows con Tailscale, ejecutar las consultas siguientes con `Test-NetConnection -ComputerName <IP> -Port <puerto> -InformationLevel Quiet`: 192.168.0.200:8006, 192.168.0.210:5678 y 192.168.0.220:8080. Validar los health checks por los nombres habituales con la confianza TLS correspondiente. Para ERPNext, comprobar que `/api/method/ping` devuelve pong para el sitio esperado.
