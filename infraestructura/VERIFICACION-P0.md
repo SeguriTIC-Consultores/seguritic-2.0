@@ -109,3 +109,7 @@ Huellas SHA-256 calculadas en el origen. Al copiar, repetir sha256sum en ambos e
 6f5e5bfbb1f031776ed062f65925087b3ca0d458d84095445ab1ed1bd1e688aa  vzdump-qemu-100-2026_12_03-16_36_18.vma.zst
 ab71e33950d373318d73b3464f4240c95de620cef96b4d505ff4b1a89e07d8b7  vzdump-qemu-101-2026_12_03-21_52_00.vma.zst
 ```
+
+## Respaldo local de aplicación ERPNext — 4 de diciembre
+
+Bench terminó con código 0 y generó, en `sites/<sitio>/private/protected-backup-2026-12-04` (modo 0700, propietario frappe), un SQL comprimido de 1,3 MiB, un archivo público de 144 bytes, uno privado de 4,1 KiB y un JSON de configuración de 282 bytes. `gzip -t` devolvió código 0 para los tres comprimidos y el JSON pasó la validación sintáctica sin imprimir su contenido. Antes de ejecutar Bench se preservaron los juegos de septiembre en el subdirectorio protegido `historico`, porque Bench ejecuta la limpieza de copias antiguas del destino habitual. Quedan pendientes la restauración aislada desde estos archivos y una copia externa cifrada.
