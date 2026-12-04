@@ -95,3 +95,17 @@ Referencias técnicas: [Administración de usuarios Proxmox](https://pve.proxmox
 
 - VM100: 55 GiB reportados disponibles en la raíz. `pg_dump` 16.15 disponible en el contenedor de PostgreSQL. Docker lista los volúmenes locales `seguritic-automation_n8n_data` y `seguritic-automation_postgres_data`. Falta confirmar tamaño y montajes efectivos, y preparar el método de autenticación sin exponer secretos.
 - VM101: 30 GiB reportados disponibles en la raíz. Bench confirma las opciones `--with-files`, `--compress` y `--backup-path`. El directorio estándar del sitio contiene dos juegos del 15 de septiembre, con SQL, archivos públicos y privados y configuración. Falta comprobar otros destinos. Las consultas no generaron archivos ni iniciaron respaldos.
+
+### Inventario final de solo lectura
+
+- `tailscaled` en VM102 reportó `active` y `enabled`. Su copia queda pendiente de acceso local de recuperación.
+- Proxmox devolvió `[]` para trabajos programados. `local` no contiene respaldos y `DATA-HDD` contiene los de VM100 y VM101, 16.540.461.323 bytes en total. Espacio disponible en DATA-HDD en la muestra: ~804 GiB.
+- Docker reportó aproximadamente 81,64 MB en el volumen de PostgreSQL y 2,84 kB en el volumen de n8n. Los tamaños son del almacenamiento local, no estimaciones exactas del dump.
+- Los directorios private y private/backups de ERPNext se observaron con permisos 0755, y los JSON históricos de configuración con 0644. Los permisos efectivos dependen de las rutas superiores y los volúmenes. Preparar las nuevas copias en un destino con acceso restringido antes de generarlas.
+
+Huellas SHA-256 calculadas en el origen. Al copiar, repetir sha256sum en ambos extremos y cotejar:
+
+```
+6f5e5bfbb1f031776ed062f65925087b3ca0d458d84095445ab1ed1bd1e688aa  vzdump-qemu-100-2026_12_03-16_36_18.vma.zst
+ab71e33950d373318d73b3464f4240c95de620cef96b4d505ff4b1a89e07d8b7  vzdump-qemu-101-2026_12_03-21_52_00.vma.zst
+```
