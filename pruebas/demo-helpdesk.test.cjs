@@ -5,6 +5,7 @@ const { once } = require('node:events');
 const { mkdtempSync, rmSync, rmdirSync } = require('node:fs');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { createDemoServer } = require('../erpnext/helpdesk/demo.cjs');
 
 let server;
@@ -129,6 +130,43 @@ test('conserva el estado y los reintentos al reabrir la base local', async () =>
     assert.equal((await call('tech-a', event('ACEPTAR', 1))).data.status, 'Aceptado');
   } finally {
     if (persistent?.listening) await stop();
+    rmSync(database, { force: true });
+    rmdirSync(folder);
+  }
+});
+
+test('revierte el cambio si falla el registro del evento y permite reintentar', async t => {
+  const folder = mkdtempSync(join(tmpdir(), 'seguritic-demo-'));
+  const database = join(folder, 'demo.sqlite');
+  const persistent = createDemoServer({ database }).listen(0, '127.0.0.1');
+  await once(persistent, 'listening');
+  origin = 'http://127.0.0.1:' + persistent.address().port;
+  const db = new DatabaseSync(database);
+  const log = t.mock.method(console, 'error', () => {});
+  try {
+    db.exec(`
+      CREATE TRIGGER fail_event BEFORE INSERT ON events
+      BEGIN SELECT RAISE(ABORT, 'fallo de escritura simulado'); END;
+    `);
+    assert.deepEqual(await call('admin', assign), {
+      status: 500, data: { error: 'ERROR_INTERNO' }
+    });
+    assert.equal(log.mock.callCount(), 1);
+    const [ticket] = (await call('admin')).data;
+    assert.equal(ticket.status, 'Open');
+    assert.equal(ticket.version, 0);
+    assert.deepEqual(ticket.history, []);
+
+    db.exec('DROP TRIGGER fail_event');
+    const retried = await call('admin', assign);
+    assert.equal(retried.status, 200);
+    assert.equal(retried.data.history.length, 1);
+    assert.deepEqual(await call('admin', assign), retried);
+  } finally {
+    db.close();
+    const closed = once(persistent, 'close');
+    persistent.close();
+    await closed;
     rmSync(database, { force: true });
     rmdirSync(folder);
   }
