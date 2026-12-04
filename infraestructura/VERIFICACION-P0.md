@@ -23,7 +23,7 @@ Para consultar el resultado sin truncar el UPID, ejecutar `pvesh get /nodes/pve0
 
 Desde la consola de pve01, zstd -t procesó completos los dos archivos .vma.zst de VM100 y VM101 sin errores. La comprobación valida la lectura y descompresión de ambas copias. Falta restaurar y arrancar las VM en aislamiento y verificar sus aplicaciones.
 
-La muestra del nodo registró 8,4 GiB de RAM disponibles y aproximadamente 56,7 GiB libres en local-lvm. Cada disco virtual tiene 80 GiB nominales. DATA-HDD tenía aproximadamente 850 GiB libres y está configurado como destino de backups. La prueba de restauración queda pendiente de un destino apto para discos de VM, con capacidad y aislamiento confirmados.
+La muestra del nodo registró 8,4 GiB de RAM disponibles y aproximadamente 56,7 GiB libres en local-lvm. Cada disco virtual tiene 80 GiB nominales. DATA-HDD tenía aproximadamente 850 GiB libres y está configurado como destino de backups. La consulta posterior `pvesm status --content images` confirmó que DATA-HDD también admite imágenes de disco y tenía cerca de 850 GiB disponibles. El disco físico que lo aloja, /dev/sdb, reportó SMART PASSED en la consulta general. La prueba propuesta es restaurar VM100 a un ID nuevo en DATA-HDD, sin iniciar automáticamente, y desconectar todas las interfaces antes de arrancarla. Está pendiente la aprobación para crear el clon temporal en el nodo.
 
 ## Consultas de solo lectura
 
