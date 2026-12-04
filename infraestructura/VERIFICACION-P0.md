@@ -8,6 +8,15 @@
 - [Respaldos #3](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/3): DATA-HDD en disco físico separado dentro de pve01, aproximadamente 865 GiB libres, cero archivos en el listado de backups y cero tareas de backup configuradas al tomar la muestra. ERPNext tenía dos juegos locales del 15 de septiembre de 2026. En n8n se revisó el directorio del despliegue sin hallar dumps de PostgreSQL. Otros destinos, integridad, copias externas y restauración pendientes.
 - [VPN #2](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/2) y [seguridad #5](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/5): pendientes el arranque automático de VM102, persistencia de tailscaled, ACL y ciclo de vida de credenciales. Mantener abiertos los issues.
 
+## Resultado de la consola autorizada de pve01
+
+- DATA-HDD activo con 862,1 GiB disponibles y 0,78 % de uso. local-lvm activo con 56,7 GiB disponibles y 56,39 % de uso. Salud física pendiente.
+- El listado de DATA-HDD muestra un archivo de VM100 del 3 de diciembre a las 16:36:18 según el reloj del nodo, de 3.596.912.587 bytes. Quedan pendientes el estado final de la tarea, la integridad y la restauración.
+- El historial muestra tareas vzdump para VM100 y VM101. La tarea de VM101 empezó a las 16:37:25 según el nodo, con estado final pendiente de obtener. En esa captura no figura archivo de VM101 ni VM102 en DATA-HDD. La consulta de jobs no mostró filas.
+- VM102 estaba en ejecución y tiene onboot: 1. Quedan pendientes el estado y la habilitación de tailscaled dentro de la VM.
+
+Para consultar el resultado sin truncar el UPID, ejecutar `pvesh get /nodes/pve01/tasks --typefilter vzdump --limit 10 --output-format json-pretty`. Usar el UPID completo de cada tarea en `pvesh get "/nodes/pve01/tasks/$UPID/status"` y, si el resultado indica error, en `pvesh get "/nodes/pve01/tasks/$UPID/log" --limit 100`.
+
 ## Consultas de solo lectura
 
 Desde Windows con Tailscale, ejecutar las consultas siguientes con `Test-NetConnection -ComputerName <IP> -Port <puerto> -InformationLevel Quiet`: 192.168.0.200:8006, 192.168.0.210:5678 y 192.168.0.220:8080. Validar los health checks por los nombres habituales con la confianza TLS correspondiente. Para ERPNext, comprobar que `/api/method/ping` devuelve pong para el sitio esperado.
