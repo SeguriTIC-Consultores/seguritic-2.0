@@ -39,16 +39,18 @@
   const tickets = byId('tickets');
   const names = { admin: 'Administración', 'tech-a': 'Técnico A', 'tech-b': 'Técnico B' };
   const stateLabel = { Open: 'Sin asignar', Closed: 'Cerrado' };
-  const active = new Set(['Asignado', 'Aceptado', 'En camino', 'En sitio']);
+  const active = new Set(['Asignado', 'Aceptado', 'En camino', 'En sitio', 'En corrección']);
   const actions = {
     Asignado: ['ACEPTAR', 'Aceptar servicio'],
     Aceptado: ['EN CAMINO', 'Marcar en camino'],
     'En camino': ['LLEGUE', 'Registrar llegada'],
-    'En sitio': ['FINALIZAR', 'Finalizar técnicamente']
+    'En sitio': ['FINALIZAR', 'Finalizar técnicamente'],
+    'En corrección': ['FINALIZAR', 'Enviar corrección a revisión']
   };
   const errors = {
     VERSION_DESACTUALIZADA: 'El servicio cambió. Actualiza el panel antes de continuar.',
     OBSERVACIONES_REQUERIDAS: 'Escribe las observaciones técnicas.',
+    MOTIVO_INVALIDO: 'Escribe un motivo de devolución de hasta 2000 caracteres.',
     ACCESO_DENEGADO: 'Este perfil no tiene permiso para esa acción.',
     TRANSICION_INVALIDA: 'El estado actual no permite esa acción.',
     SERVICIO_NO_ENCONTRADO: 'El servicio no está disponible para este perfil.'
@@ -72,7 +74,7 @@
     return data;
   }
 
-  function controls(card, ticket, actor) {
+  function controls(card, ticket, actor, returnForCorrection = false) {
     let action;
     let label;
     const form = document.createElement('form');
@@ -86,20 +88,23 @@
       form.append(field);
       inputs.assignee = assignee;
     } else if (actor === 'admin' && ticket.status === 'Finalizado Técnico') {
-      [action, label] = ['APROBAR', 'Aprobar y cerrar'];
+      [action, label] = returnForCorrection
+        ? ['DEVOLVER', 'Devolver para corrección']
+        : ['APROBAR', 'Aprobar y cerrar'];
     } else if (actor !== 'admin' && actions[ticket.status]) {
       [action, label] = actions[ticket.status];
     } else {
       return;
     }
-    if (action === 'FINALIZAR') {
+    if (action === 'FINALIZAR' || action === 'DEVOLVER') {
       const notes = document.createElement('textarea');
       notes.required = true;
       notes.maxLength = 2000;
-      const field = element('label', 'Observaciones técnicas');
+      const isReturn = action === 'DEVOLVER';
+      const field = element('label', isReturn ? 'Motivo de devolución' : 'Observaciones técnicas');
       field.append(notes);
       form.append(field);
-      inputs.observaciones = notes;
+      inputs[isReturn ? 'motivo' : 'observaciones'] = notes;
     }
     const button = element('button', label);
     form.append(button);
@@ -155,11 +160,15 @@
           card.append(element('h3', 'Observaciones técnicas'), element('p', ticket.custom_observaciones_tecnicas));
         }
         controls(card, ticket, actor);
+        if (actor === 'admin' && ticket.status === 'Finalizado Técnico') controls(card, ticket, actor, true);
         if (ticket.history.length) {
           const history = document.createElement('ol');
           for (const item of ticket.history) {
-            history.append(element('li', (stateLabel[item.status] ?? item.status) + ' · ' +
-              names[item.actor] + ' · ' + dateFormat.format(new Date(item.at))));
+            const entry = element('li', (stateLabel[item.status] ?? item.status) + ' · ' +
+              names[item.actor] + ' · ' + dateFormat.format(new Date(item.at)));
+            if (item.motivo) entry.append(element('p', 'Motivo de devolución: ' + item.motivo));
+            if (item.observaciones) entry.append(element('p', 'Observaciones: ' + item.observaciones));
+            history.append(entry);
           }
           card.append(element('h3', 'Historial'), history);
         }

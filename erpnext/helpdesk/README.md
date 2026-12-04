@@ -16,7 +16,9 @@ Ejecuta las pruebas en otra terminal. Abre [el panel local](http://127.0.0.1:878
 3. Administración ve el servicio en «Por revisar», lee las observaciones y aprueba. El panel cuenta un cerrado y el historial registra las seis transiciones.
 4. Las pruebas HTTP comprueban acceso, errores, reintentos y acciones que compiten por la misma versión.
 
-Para la revisión con coordinación, comprueben quién puede asignar y aprobar, qué observaciones bastan para aceptar el trabajo y qué debe ocurrir cuando hay devolución, falta de GPS o reasignación. Registren cada decisión pendiente en #6 o #8 con el resultado observado y la regla que esperan.
+Para probar una devolución, en lugar de aprobar, Administración escribe un motivo y elige «Devolver para corrección». El servicio pasa a «En corrección» y conserva al técnico asignado. El técnico consulta el motivo en el historial, añade observaciones y envía la corrección a revisión. Administración puede aprobar después del nuevo envío. El historial conserva el motivo y las observaciones anteriores.
+
+Coordinación debe validar esa regla y acordar qué observaciones bastan para cerrar, qué ocurre sin GPS y quién puede reasignar. Registren el resultado y la regla acordada en #6 o #8.
 
 La demo reutiliza el validador de #15 y los grupos de estados del panel #16. La identidad se selecciona libremente en el navegador. SQLite local conserva estado, historial y deduplicación en una transacción. Usa solo datos ficticios. Para un piloto con identidades reales se requiere un proveedor autorizado, política de evidencias y revisión de excepciones.
 

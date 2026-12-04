@@ -7,7 +7,7 @@ const rules = Object.freeze({
   ACEPTAR: { from: ['Open', 'Asignado'], to: 'Aceptado', field: 'custom_fecha_aceptacion' },
   'EN CAMINO': { from: ['Aceptado'], to: 'En camino', field: 'custom_fecha_en_camino' },
   LLEGUE: { from: ['En camino'], to: 'En sitio', field: 'custom_fecha_llegada', gps: 'llegada' },
-  FINALIZAR: { from: ['En sitio'], to: 'Finalizado Técnico', field: 'custom_fecha_finalizacion_tecnica', gps: 'salida' }
+  FINALIZAR: { from: ['En sitio', 'En corrección'], to: 'Finalizado Técnico', field: 'custom_fecha_finalizacion_tecnica', gps: 'salida' }
 });
 
 class ValidationError extends Error {

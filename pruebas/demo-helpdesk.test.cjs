@@ -70,6 +70,35 @@ test('aplica visibilidad por asignación y permisos de cada perfil', async () =>
   assert.equal((await call('tech-a', event('APROBAR', 1))).status, 403);
 });
 
+test('Administración devuelve con motivo y el técnico corrige antes del cierre', async () => {
+  const gps = { lat: 0, lon: 0 };
+  const devolver = event('DEVOLVER', 5, { motivo: ' Falta confirmar grabación. ' });
+  assert.equal((await call('admin', event('DEVOLVER', 0, { motivo: 'Anticipado' }))).status, 409);
+  await call('admin', assign);
+  await call('tech-a', event('ACEPTAR', 1));
+  await call('tech-a', event('EN CAMINO', 2));
+  await call('tech-a', event('LLEGUE', 3, gps));
+  await call('tech-a', event('FINALIZAR', 4, { ...gps, observaciones: 'Cámara instalada.' }));
+  assert.equal((await call('tech-a', devolver)).status, 403);
+  assert.equal((await call('admin', { ...devolver, motivo: ' ' })).data.error, 'MOTIVO_INVALIDO');
+  const returned = await call('admin', devolver);
+  assert.equal(returned.status, 200);
+  assert.equal(returned.data.status, 'En corrección');
+  assert.equal(returned.data.assignee, 'tech-a');
+  assert.equal(returned.data.history.at(-1).motivo, 'Falta confirmar grabación.');
+  assert.deepEqual(await call('admin', devolver), returned);
+  assert.equal((await call('admin', { ...devolver, motivo: 'Otro motivo' })).data.error, 'EVENTO_REUTILIZADO');
+  assert.equal((await call('admin', event('APROBAR', 6))).status, 409);
+  const corrected = event('FINALIZAR', 6, { ...gps, observaciones: 'Grabación confirmada.' });
+  assert.equal((await call('tech-b', corrected)).status, 404);
+  assert.equal((await call('tech-a', corrected)).data.status, 'Finalizado Técnico');
+  const closed = await call('admin', event('APROBAR', 7));
+  assert.equal(closed.data.status, 'Closed');
+  assert.deepEqual(closed.data.history.filter(item => item.action === 'FINALIZAR').map(item => item.observaciones),
+    ['Cámara instalada.', 'Grabación confirmada.']);
+  assert.equal(closed.data.history.length, 8);
+});
+
 test('rechaza estados y entradas inválidos sin incrementar versión', async () => {
   assert.equal((await call('admin', event('APROBAR', 0))).data.error, 'TRANSICION_INVALIDA');
   assert.equal((await call('admin', { ...assign, assignee: 'admin' })).data.error, 'TECNICO_INVALIDO');

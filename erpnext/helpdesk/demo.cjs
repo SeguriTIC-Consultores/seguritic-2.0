@@ -62,9 +62,11 @@ function createDemoServer({ database = ':memory:' } = {}) {
     const row = findTicket.get(id);
     const ticket = row && JSON.parse(row.snapshot);
     if (!ticket || !canRead(actor, ticket)) fail(404, 'SERVICIO_NO_ENCONTRADO');
-    const { action, eventId, version, assignee, lat, lon, observaciones } = body;
+    const { action, eventId, version, assignee, lat, lon, observaciones, motivo } = body;
     const key = JSON.stringify([actor.id, eventId]);
-    const fingerprint = JSON.stringify([id, action, version, assignee, lat, lon, observaciones]);
+    const fields = [id, action, version, assignee, lat, lon, observaciones];
+    if (action === 'DEVOLVER') fields.push(motivo);
+    const fingerprint = JSON.stringify(fields);
     const previous = findEvent.get(key);
     if (previous) {
       if (previous.fingerprint !== fingerprint) fail(409, 'EVENTO_REUTILIZADO');
@@ -73,7 +75,7 @@ function createDemoServer({ database = ':memory:' } = {}) {
     if (ticket.version !== version) fail(409, 'VERSION_DESACTUALIZADA');
     const now = new Date();
     let update;
-    if (action === 'ASIGNAR' || action === 'APROBAR') {
+    if (action === 'ASIGNAR' || action === 'APROBAR' || action === 'DEVOLVER') {
       if (actor.role !== 'admin') fail(403, 'ACCESO_DENEGADO');
       if (action === 'ASIGNAR') {
         if (ticket.status !== 'Open') fail(409, 'TRANSICION_INVALIDA');
@@ -81,7 +83,14 @@ function createDemoServer({ database = ':memory:' } = {}) {
         update = { status: 'Asignado', assignee };
       } else {
         if (ticket.status !== 'Finalizado Técnico') fail(409, 'TRANSICION_INVALIDA');
-        update = { status: 'Closed' };
+        if (action === 'DEVOLVER') {
+          if (typeof motivo !== 'string' || !motivo.trim() || motivo.trim().length > 2000) {
+            fail(400, 'MOTIVO_INVALIDO');
+          }
+          update = { status: 'En corrección' };
+        } else {
+          update = { status: 'Closed' };
+        }
       }
     } else {
       if (!technicalActions.includes(action)) fail(400, 'ACCION_INVALIDA');
@@ -91,9 +100,15 @@ function createDemoServer({ database = ':memory:' } = {}) {
         activeAssignees: [ticket.assignee]
       }, now));
     }
+    const entry = { action, actor: actor.id, at: now.toISOString(), status: update.status };
+    if (action === 'DEVOLVER') {
+      entry.motivo = motivo.trim();
+      entry.observaciones = ticket.custom_observaciones_tecnicas;
+    }
+    if (action === 'FINALIZAR') entry.observaciones = update.custom_observaciones_tecnicas;
     const result = {
       ...ticket, ...update, version: ticket.version + 1,
-      history: [...ticket.history, { action, actor: actor.id, at: now.toISOString(), status: update.status }]
+      history: [...ticket.history, entry]
     };
     const snapshot = JSON.stringify(result);
     saveTicket.run(snapshot, id);
