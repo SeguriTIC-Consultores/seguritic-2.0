@@ -28,4 +28,10 @@ El resultado incluye nombres técnicos y tipos de campos, además del catálogo 
 - El catálogo del clon contiene Asignado, Aceptado, En camino y En sitio en categoría Open. Finalizado Técnico y Closed están en categoría Resolved. En corrección no está en el catálogo. Revisar el efecto sobre SLA antes de agregar la devolución o cambiar categorías.
 - Con un ticket sintético se probó el alta en Open y el guardado de los cinco estados operativos hasta Finalizado Técnico. Frappe rechazó un guardado con una versión anterior del documento; la prueba pasó al recargar antes de cada cambio. La transacción se revirtió y se verificó que el ticket ya no existía.
 
-La prueba usó un perfil administrador y cambios nativos de estado. Quedan por validar la asignación activa, los permisos por rol y la devolución con motivo antes de conectar WhatsApp.
+La prueba inicial usó un perfil administrador. La segunda prueba usó Agent y Agent Manager con una regla temporal en consola. Verificó la devolución con motivo, el reenvío por el agente asignado y el cierre exclusivo del gestor después de la corrección, con reversión al terminar. [Resultado en #8](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/8#issuecomment-7414162820).
+
+## Candidato para el sitio aislado
+
+`revision_servidor.py` está listo para incorporar a una app Frappe del entorno de pruebas. En el `hooks.py` de esa app, agregar `<app>.revision_servidor.validar_guardado` al evento `validate` de `HD Ticket`, conservando los ganchos existentes. Configurar el estado En corrección antes de habilitar las acciones y verificar su efecto sobre SLA. El formulario debe enviar POST a `/api/method/<app>.revision_servidor.revisar` con `ticket`, `accion`, `version` (valor actual de `modified`) y `observacion` para devolución o corrección.
+
+Antes de activar el candidato fuera del clon, comprobar el guardado directo desde portal y API, las acciones de Helpdesk que escriben por otras rutas, los permisos de escritura por rol y dos solicitudes contra la misma versión. Si hay que revertir, retirar el gancho y las acciones solo en el clon y restaurar su configuración de estados.
