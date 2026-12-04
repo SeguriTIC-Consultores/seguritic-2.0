@@ -1,0 +1,65 @@
+# Verificación P0 de infraestructura — 2026-12-03
+
+## Evidencia disponible
+
+- [Prueba previa desde Windows](chatgpt-conversation://01a23e21-9fe5-78c2-8f4c-de2a523cf3fb): TCP por Tailscale a Proxmox 8006, n8n 5678 y ERPNext 8080. El sitio ERPNext por su nombre habitual y la API autenticada de Proxmox quedan pendientes. El operador reporta las tres rutas /32 aprobadas. En esta revisión el equipo autorizado ING-PROYECTOS figuró desconectado en MCP.
+- [Inventario #1](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/1): pve01 9.2.20, VM100 y VM101 en ejecución al tomar la muestra, con 4 y 6 GiB asignados. local-lvm al 53,46 %, aproximadamente 60,6 GiB libres. CPU/RAM física efectiva, salud del disco, tendencia de uso y tamaño de VM102 pendientes.
+- [Respaldos #3](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/3): DATA-HDD en disco físico separado dentro de pve01, aproximadamente 865 GiB libres, cero archivos en el listado de backups y cero tareas de backup configuradas al tomar la muestra. ERPNext tenía dos juegos locales del 15 de septiembre de 2026. En n8n se revisó el directorio del despliegue sin hallar dumps de PostgreSQL. Otros destinos, integridad, copias externas y restauración pendientes.
+- [VPN #2](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/2) y [seguridad #5](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/5): pendientes el arranque automático de VM102, persistencia de tailscaled, ACL y ciclo de vida de credenciales. Mantener abiertos los issues.
+
+## Consultas de solo lectura
+
+Desde Windows con Tailscale, ejecutar las consultas siguientes con `Test-NetConnection -ComputerName <IP> -Port <puerto> -InformationLevel Quiet`: 192.168.0.200:8006, 192.168.0.210:5678 y 192.168.0.220:8080. Validar los health checks por los nombres habituales con la confianza TLS correspondiente. Para ERPNext, comprobar que `/api/method/ping` devuelve pong para el sitio esperado.
+
+Desde consola administrativa ya autorizada de pve01, si MCP/API no están disponibles:
+
+```sh
+pvesh get /nodes/pve01/status
+pvesm status
+findmnt /mnt/pve/DATA-HDD
+pvesm list DATA-HDD --content backup
+pvesh get /cluster/backup
+pvesh get /nodes/pve01/tasks --typefilter vzdump --limit 30
+qm status 102
+qm config 102 | awk '/^(onboot|startup|boot|memory|cores):/'
+pvesh get /nodes/pve01/disks/list
+```
+
+Repetir `pvesm list ID --content backup` para cada destino activo con contenido backup. Si smartmontools ya está disponible, contrastar salud con `smartctl -H /dev/sdb` previo cotejo del dispositivo montado. Desde consola autorizada de VM102:
+
+```sh
+systemctl is-enabled tailscaled
+systemctl is-active tailscaled
+tailscale status --peers=false
+sysctl net.ipv4.ip_forward
+```
+
+Contrastar rutas anunciadas y aprobadas en la consola de Tailscale. Para n8n, inventariar montajes sin mostrar variables y listar artefactos en los destinos de backup configurados. Para ERPNext, listar por fecha y tamaño los archivos en sites/*/private/backups del contenedor backend y en el destino externo, si existe. Compartir únicamente metadatos.
+
+```sh
+# En automation-01
+docker inspect -f '{{range .Mounts}}{{println .Type .Source .Destination}}{{end}}' seguritic-n8n seguritic-postgres
+# En erpnext-01
+docker compose -f /opt/frappe/gitops/erpnext-hrms.yml exec -T backend sh -c 'find sites -path "*/private/backups/*" -type f -printf "%TY-%Tm-%Td %TH:%TM %s %p\n"'
+```
+
+## Token de auditoría, sujeto a aprobación
+
+Confirmar primero si ya existe un token equivalente en el gestor de secretos. En Datacenter → Permissions, crear usuario dedicado en realm pve sin contraseña de acceso interactivo y token con separación de privilegios y expiración inicial de 30 días. Crear tres roles de un solo privilegio y asignarlos tanto al usuario como al token en rutas exactas, sin propagación:
+
+| Privilegio | Ruta |
+| --- | --- |
+| Sys.Audit | /nodes/pve01 |
+| VM.Audit | /vms/100, /vms/101, /vms/102 por separado |
+| Datastore.Audit | /storage/DATA-HDD y cada destino de backup confirmado, por separado |
+
+Guardar el secreto de una sola visualización en el gestor autorizado, fuera de Git, historial y registros. Inyectar el encabezado Authorization mediante el gestor: `PVEAPIToken=usuario@pve!token=SECRETO`. Usar HTTPS con un nombre cubierto por el certificado y una CA de confianza. Verificar con GET `/api2/json/access/permissions`, `/api2/json/nodes/pve01/status`, `/api2/json/nodes/pve01/qemu/102/config` y `/api2/json/nodes/pve01/storage/DATA-HDD/content?content=backup`. Esperar HTTP 200 para los recursos autorizados y revisar permisos efectivos para descartar escritura. Si el listado de backups exige facultades adicionales o el listado de tareas/jobs requiere un ámbito global, obtener la evidencia desde la consola autorizada. Consultar el esquema de la versión instalada. No probar escrituras en producción.
+
+## Propuesta 3-2-1 para aprobación
+
+1. Copia primaria en producción. Diario 00:30, respaldar ERPNext (SQL, archivos públicos y privados, configuración protegida y versión de imagen) y n8n (dump consistente de PostgreSQL, datos persistentes, archivos binarios según configuración y clave de cifrado en el gestor de secretos). Incluir procedimiento de recuperación de VM102 por consola, con reinscripción controlada a Tailscale si es necesaria.
+2. Diario 02:00, después de validar la finalización de las copias de aplicaciones, respaldar las VM 100, 101 y 102 secuencialmente a DATA-HDD. Inventariar discos excluidos y confirmar consistencia. Medir tamaño y duración del primer ciclo antes de establecer la retención. Candidata local de hasta 7 diarios, ajustada al espacio real y con margen libre operativo inicial del 20 %. Evitar podas automáticas antes de verificar una segunda copia recuperable.
+3. Diario 04:00, tras terminar las copias locales, transferir en forma cifrada a un destino externo independiente con retención protegida y credenciales separadas. Candidata externa: 7 diarios, 4 semanales y 3 mensuales, sujeta a capacidad. Horarios propuestos para Bogotá. Alertar si falla una etapa o si la última copia verificada supera 24 horas.
+4. Verificar integridad por ciclo y realizar prueba inicial de restauración tras disponer de una copia verificada y capacidad aislada aprobada. Repetir mensualmente. Probar restauración de VM y recuperación de cada aplicación desde sus propios archivos y base de datos. Aislar webhooks, correo y la identidad VPN. Registrar fecha de copia, resultado, tiempo de recuperación y pérdida de datos observada. La capacidad actual para restaurar o instalar staging sigue pendiente de medición.
+
+Referencias técnicas: [Administración de usuarios Proxmox](https://pve.proxmox.com/pve-docs/chapter-pveum.html), [visor API](https://pve.proxmox.com/pve-docs/api-viewer/index.html).
