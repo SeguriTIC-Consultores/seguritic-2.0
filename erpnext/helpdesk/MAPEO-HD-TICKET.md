@@ -70,3 +70,9 @@ python3 pruebas/aceptacion_revision_api.py --sitio SITIO_AISLADO --ticket ID_FIC
 El primer comando comprueba que las tres credenciales abren sesiones de cuentas distintas, que el ticket es de prueba y que el gestor y el técnico ven las acciones iniciales esperadas. El segundo repite esa comprobación y ejecuta el flujo completo.
 
 En Desk, comprobar botones según el rol e historial. Para medir SLA, repetir con un ticket ficticio que tenga una política de respuesta y resolución activa. Registrar los tiempos antes de la devolución, durante En corrección y después del cierre, y decidir si debe reanudarse el reloj durante la corrección.
+
+### Verificación autenticada en la VM 901
+
+Con sesiones temporales del gestor y dos agentes existentes, la app instalada completó devolución, corrección y cierre por HTTP. Se rechazaron el cierre directo y la aprobación por el técnico, la corrección por otro técnico y el cierre anticipado del gestor. Dos solicitudes simultáneas sobre una versión devolvieron HTTP 200 y 417. El historial conservó el motivo y las observaciones; el ticket ficticio 0006 quedó cerrado.
+
+Desk respondió HTTP 200 con sesión iniciada y entregó el script de revisión al cargar el formulario de HD Ticket. Queda la comprobación visual de los botones. Con una política SLA activa, los límites de respuesta y resolución siguieron informados durante la prueba. La marca de resolución estaba presente en Finalizado Técnico, desapareció en En corrección y volvió al cerrar. Esto no mide cuánto tiempo se vuelve a contabilizar al devolver.
