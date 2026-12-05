@@ -1,0 +1,13 @@
+services:
+  backend:
+    image: seguritic-frappe:revision-pruebas-0.1.0
+  frontend:
+    image: seguritic-frappe:revision-pruebas-0.1.0
+  queue-short:
+    image: seguritic-frappe:revision-pruebas-0.1.0
+  queue-long:
+    image: seguritic-frappe:revision-pruebas-0.1.0
+  scheduler:
+    image: seguritic-frappe:revision-pruebas-0.1.0
+  websocket:
+    image: seguritic-frappe:revision-pruebas-0.1.0
