@@ -3,11 +3,12 @@ FROM ${IMAGEN_BASE}
 
 USER root
 WORKDIR /home/frappe/frappe-bench
-COPY seguritic_revision-0.1.0-py3-none-any.whl /tmp/
+ARG REVISION_WHEEL=seguritic_revision-0.1.0-py3-none-any.whl
+COPY ${REVISION_WHEEL} /tmp/
 ARG REVISION_SHA256
 RUN test -n "$REVISION_SHA256" \
-    && echo "$REVISION_SHA256  /tmp/seguritic_revision-0.1.0-py3-none-any.whl" | sha256sum -c - \
+    && echo "$REVISION_SHA256  /tmp/$REVISION_WHEEL" | sha256sum -c - \
     && env/bin/python -m pip --disable-pip-version-check install --no-index --no-deps \
-       /tmp/seguritic_revision-0.1.0-py3-none-any.whl \
-    && rm /tmp/seguritic_revision-0.1.0-py3-none-any.whl
+       "/tmp/$REVISION_WHEEL" \
+    && rm "/tmp/$REVISION_WHEEL"
 USER frappe

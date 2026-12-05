@@ -8,6 +8,8 @@ import frappe
 FINALIZADO = "Finalizado Técnico"
 CORRECCION = "En corrección"
 CERRADO = "Closed"
+_ESTADOS_EN_CAMPO = {"Asignado", "Aceptado", "En camino", "En sitio"}
+_CIERRES_GENERALES = {"Closed", "Resolved"}
 _REGLAS = {
     "devolver": (FINALIZADO, CORRECCION),
     "corregir": (CORRECCION, FINALIZADO),
@@ -30,6 +32,8 @@ def validar_guardado(doc, method=None):
         return
     if origen in {FINALIZADO, CORRECCION} or destino == CORRECCION:
         frappe.throw("Usa la acción de revisión de SeguriTIC.", frappe.PermissionError)
+    if origen in _ESTADOS_EN_CAMPO and destino in _CIERRES_GENERALES:
+        frappe.throw("Finaliza el servicio y envíalo a revisión antes de cerrarlo.", frappe.PermissionError)
     if destino == FINALIZADO and origen != "En sitio":
         frappe.throw("La finalización técnica requiere que el servicio esté en sitio.")
 
@@ -51,7 +55,7 @@ def _asignacion(doc, actor, *, bloquear=False):
     }, "name", for_update=bloquear)
 
 
-@frappe.whitelist(methods=["GET"])
+@frappe.whitelist(methods=["GET", "POST"])
 def acciones_disponibles(ticket: str):
     doc = frappe.get_doc("HD Ticket", ticket)
     doc.check_permission("read")

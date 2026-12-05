@@ -160,6 +160,17 @@ class RevisionTest(unittest.TestCase):
         self.ticket.previous.status = "En sitio"
         self.ticket.save()
 
+    def test_active_service_cannot_jump_to_a_general_closure(self):
+        for state in ("Asignado", "Aceptado", "En camino", "En sitio"):
+            self.ticket.previous.status = state
+            for end in ("Closed", "Resolved"):
+                with self.subTest(state=state, end=end), self.assertRaises(PermissionError):
+                    self.ticket.status = end
+                    self.ticket.save()
+        self.ticket.previous.status = "Open"
+        self.ticket.status = "Resolved"
+        self.ticket.save()
+
 
 if __name__ == "__main__":
     unittest.main()

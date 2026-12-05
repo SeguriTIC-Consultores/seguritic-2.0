@@ -32,7 +32,7 @@ La prueba inicial usó un perfil administrador. La segunda prueba usó Agent y A
 
 ## Aplicación para el sitio aislado
 
-La carpeta `seguritic_revision` contiene el paquete Frappe. Incluye el gancho de validación de `HD Ticket`, las acciones del formulario de Desk y una API autenticada para conectar otros clientes más adelante. La interfaz Vue de Helpdesk y WhatsApp todavía requieren su propia integración.
+La carpeta `seguritic_revision` contiene el paquete Frappe. Incluye el gancho de validación de `HD Ticket`, las acciones del formulario de Desk y una API autenticada. La versión 0.1.1 incluye además el script para el portal interno de agentes. WhatsApp todavía requiere su propia integración.
 
 En el clon, incorporar el paquete al Bench usando la imagen de pruebas y registrar `seguritic_revision` como app del Bench. Los contenedores que comparten el sitio deben usar la misma imagen. Crear o verificar el estado En corrección con un gestor, decidir su categoría de SLA, ejecutar `bench --site SITIO_AISLADO install-app seguritic_revision` y comprobar la disponibilidad de los archivos públicos. La instalación no crea estados ni modifica permisos de usuarios.
 
@@ -83,3 +83,11 @@ En Desk, comprobar botones según el rol e historial. Para medir SLA, repetir co
 Con sesiones temporales del gestor y dos agentes existentes, la app instalada completó devolución, corrección y cierre por HTTP. Se rechazaron el cierre directo y la aprobación por el técnico, la corrección por otro técnico y el cierre anticipado del gestor. Dos solicitudes simultáneas sobre una versión devolvieron HTTP 200 y 417. El historial conservó el motivo y las observaciones; el ticket ficticio 0006 quedó cerrado.
 
 Desk respondió HTTP 200 con sesión iniciada y entregó el script de revisión al cargar el formulario de HD Ticket. Queda la comprobación visual de los botones. Con una política SLA activa, los límites de respuesta y resolución siguieron informados durante la prueba. La marca de resolución estaba presente en Finalizado Técnico, desapareció en En corrección y volvió al cerrar. Esto no mide cuánto tiempo se vuelve a contabilizar al devolver.
+
+### Portal interno de agentes, versión 0.1.1
+
+En el clon con la app 0.1.1 instalada, crear un `HD Form Script` para `HD Ticket`, con aplicación en Form y acceso solo al portal de agentes. Usar el contenido de `public/js/hd_form_script_revision.js` de la app. Si ya hay un script activo para el formulario, conservarlo e incorporar las acciones al `setupForm` existente. No habilitar el script para el portal de clientes ni la pantalla de creación.
+
+Para construir la imagen 0.1.1, indicar `REVISION_WHEEL` con el archivo de esa versión y calcular su SHA-256. Usar un tag de pruebas nuevo y actualizar los seis servicios del override del clon para apuntar a él. La configuración 0.1.0 se mantiene como referencia de la última recreación verificada.
+
+Pruebas de las interfaces con contexto simulado: `node --test pruebas/revision-interfaz.test.cjs`. Después de instalar, recorrer devolución, corrección y cierre en el portal real con los roles del clon. Comprobar también el guardado directo a Closed y Resolved desde los estados operativos.
