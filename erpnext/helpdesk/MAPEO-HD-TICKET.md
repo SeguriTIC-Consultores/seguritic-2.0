@@ -58,7 +58,14 @@ docker build --network none --pull=false -f Dockerfile.pruebas \
   -t seguritic-frappe:revision-pruebas-0.1.0 .
 ```
 
-Usar la imagen en los seis servicios Frappe del Compose de pruebas, conservar los volúmenes y comprobar app, estado y formulario antes de probar. Conservar fuera del clon el respaldo y la configuración previos.
+Desde `/opt/frappe/gitops` **en la VM 901**, usar la configuración de pruebas junto al archivo base. Solo se recrean los seis servicios Frappe. Conservar fuera del clon el respaldo y la configuración previos.
+
+```sh
+docker compose -p erpnext -f erpnext-hrms.yml -f erpnext-revision-pruebas.override.yml \
+  up -d --no-deps --pull never backend frontend queue-short queue-long scheduler websocket
+```
+
+Se ejecutó en la VM 901 y se comprobó que los seis servicios usan la imagen local. MariaDB siguió saludable y el ticket cerrado se conservó. Después de recrear los contenedores volvieron a responder el ping, Desk y la carga autenticada del formulario con su script.
 
 Desde la VM sin red, preparar un ticket ficticio finalizado y asignarlo al técnico de prueba. Su asunto debe empezar por `SeguriTIC ensayo API - `. Configurar las credenciales de prueba de gestor, técnico asignado y segundo técnico en `SEGURITIC_GESTOR`, `SEGURITIC_TECNICO` y `SEGURITIC_OTRO_TECNICO`, respectivamente, usando el formato `api_key:api_secret`. Mantener las credenciales fuera de Git y de la línea de comandos. El guion se conecta exclusivamente al servicio local, ejecuta el recorrido y deja el ticket ficticio cerrado. Si falla después de una escritura, inspeccionar el caso y comenzar de nuevo con otro ticket ficticio.
 
