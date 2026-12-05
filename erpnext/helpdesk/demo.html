@@ -106,6 +106,15 @@
       form.append(field);
       inputs[isReturn ? 'motivo' : 'observaciones'] = notes;
     }
+    let channel;
+    if (actor !== 'admin') {
+      channel = document.createElement('select');
+      channel.add(new Option('Panel', 'panel'));
+      channel.add(new Option('WhatsApp simulado', 'whatsapp'));
+      const field = element('label', 'Canal de prueba');
+      field.append(channel);
+      form.append(field);
+    }
     const button = element('button', label);
     form.append(button);
     card.append(form);
@@ -115,14 +124,18 @@
       const fields = Object.fromEntries(Object.entries(inputs).map(([key, node]) => [key, node.value]));
       // Coordinates are synthetic and deliberately unrelated to the user's location.
       if (action === 'LLEGUE' || action === 'FINALIZAR') Object.assign(fields, { lat: 0, lon: 0 });
-      const signature = JSON.stringify(fields);
+      const whatsapp = channel?.value === 'whatsapp';
+      const signature = JSON.stringify([whatsapp, fields]);
       if (pending?.signature !== signature) pending = { signature, eventId: crypto.randomUUID() };
       button.disabled = true;
       feedback.textContent = '';
       try {
-        await api('/api/services/' + ticket.id + '/actions', actor, {
-          ...fields, action, eventId: pending.eventId, version: ticket.version
-        });
+        const body = { ...fields, action, eventId: pending.eventId, version: ticket.version };
+        if (whatsapp) {
+          await api('/api/demo/whatsapp', actor, { ...body, ticket: ticket.id, sender: 'sim-' + actor });
+        } else {
+          await api('/api/services/' + ticket.id + '/actions', actor, body);
+        }
         await refresh();
       } catch (error) {
         if (actor === profile.value) feedback.textContent = error.message;
@@ -164,8 +177,9 @@
         if (ticket.history.length) {
           const history = document.createElement('ol');
           for (const item of ticket.history) {
+            const source = item.channel === 'whatsapp-demo' ? ' · WhatsApp simulado' : '';
             const entry = element('li', (stateLabel[item.status] ?? item.status) + ' · ' +
-              names[item.actor] + ' · ' + dateFormat.format(new Date(item.at)));
+              names[item.actor] + ' · ' + dateFormat.format(new Date(item.at)) + source);
             if (item.motivo) entry.append(element('p', 'Motivo de devolución: ' + item.motivo));
             if (item.observaciones) entry.append(element('p', 'Observaciones: ' + item.observaciones));
             history.append(entry);

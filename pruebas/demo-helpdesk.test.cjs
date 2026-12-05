@@ -99,6 +99,47 @@ test('Administración devuelve con motivo y el técnico corrige antes del cierre
   assert.equal(closed.data.history.length, 8);
 });
 
+test('WhatsApp simulado recorre el servicio y comparte estado e historial con el panel', async () => {
+  async function whatsapp(body, declaredActor = 'admin') {
+    const response = await fetch(origin + '/api/demo/whatsapp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Demo-Actor': declaredActor },
+      body: JSON.stringify(body)
+    });
+    return { status: response.status, data: await response.json() };
+  }
+
+  const base = { sender: 'sim-tech-a', ticket: 'DEMO-001' };
+  const accept = { ...base, ...event('ACEPTAR', 1) };
+  assert.equal((await call('admin', assign)).status, 200);
+  assert.equal((await whatsapp({ ...accept, sender: 'sim-admin' })).status, 403);
+  assert.equal((await whatsapp({ ...accept, sender: 'sim-tech-b' }, 'tech-a')).status, 404);
+  assert.equal((await whatsapp({ ...accept, ticket: undefined })).data.error, 'SERVICIO_REQUERIDO');
+  assert.equal((await whatsapp({ ...accept, action: 'APROBAR' })).data.error, 'ACCION_INVALIDA');
+  assert.equal((await whatsapp({ ...accept, action: 'EN CAMINO' })).data.error, 'TRANSICION_INVALIDA');
+  const duplicates = await Promise.all([whatsapp(accept), whatsapp(accept)]);
+  assert.deepEqual(duplicates, [
+    { status: 200, data: { ticket: 'DEMO-001', estado: 'Aceptado', version: 2 } },
+    { status: 200, data: { ticket: 'DEMO-001', estado: 'Aceptado', version: 2 } }
+  ]);
+  assert.equal((await whatsapp({ ...accept, action: 'EN CAMINO' })).data.error, 'EVENTO_REUTILIZADO');
+  assert.equal((await whatsapp({ ...base, ...event('EN CAMINO', 1), eventId: 'anterior' })).data.error,
+    'VERSION_DESACTUALIZADA');
+  assert.equal((await whatsapp({ ...base, ...event('EN CAMINO', 2) })).data.estado, 'En camino');
+  const arrival = { ...base, ...event('LLEGUE', 3, { lat: 0, lon: 0 }) };
+  assert.equal((await whatsapp({ ...arrival, lat: 91 })).data.error, 'GPS_INVALIDO');
+  assert.equal((await whatsapp(arrival)).data.estado, 'En sitio');
+  const finish = { ...base, ...event('FINALIZAR', 4, { lat: 0, lon: 0 }) };
+  assert.equal((await whatsapp(finish)).data.error, 'OBSERVACIONES_REQUERIDAS');
+  assert.equal((await whatsapp({ ...finish, observaciones: 'Prueba terminada.' })).data.estado, 'Finalizado Técnico');
+  assert.equal((await call('admin', event('APROBAR', 5))).data.status, 'Closed');
+  assert.deepEqual(await whatsapp(accept), duplicates[0]);
+  const [ticket] = (await call('admin')).data;
+  assert.equal(ticket.version, 6);
+  assert.equal(ticket.history.filter(entry => entry.channel === 'whatsapp-demo').length, 4);
+  assert.equal(ticket.custom_observaciones_tecnicas, 'Prueba terminada.');
+});
+
 test('rechaza estados y entradas inválidos sin incrementar versión', async () => {
   assert.equal((await call('admin', event('APROBAR', 0))).data.error, 'TRANSICION_INVALIDA');
   assert.equal((await call('admin', { ...assign, assignee: 'admin' })).data.error, 'TECNICO_INVALIDO');

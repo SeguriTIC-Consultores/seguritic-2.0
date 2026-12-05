@@ -12,6 +12,10 @@ const identities = new Map([
   ['tech-b', { id: 'tech-b', role: 'technician' }]
 ]);
 const technicalActions = ['ACEPTAR', 'EN CAMINO', 'LLEGUE', 'FINALIZAR'];
+const simulatedSenders = new Map([
+  ['sim-tech-a', 'tech-a'],
+  ['sim-tech-b', 'tech-b']
+]);
 const fail = (status, code) => { throw new ValidationError(status, code); };
 
 async function readBody(req) {
@@ -54,17 +58,18 @@ function createDemoServer({ database = ':memory:' } = {}) {
   const saveEvent = db.prepare('INSERT INTO events VALUES (?, ?, ?)');
   const canRead = (actor, ticket) => actor.role === 'admin' || ticket.assignee === actor.id;
 
-  function applyTransition(id, actor, body) {
-    if (!body || !/^[a-zA-Z0-9-]{1,80}$/.test(body.eventId ?? '') ||
-        typeof body.eventId !== 'string' || !Number.isSafeInteger(body.version)) {
+  function applyTransition(id, actor, body, channel) {
+    if (!body || typeof body.eventId !== 'string' || !/^[a-zA-Z0-9-]{1,80}$/.test(body.eventId) ||
+        !Number.isSafeInteger(body.version) || body.version < 0) {
       fail(400, 'EVENTO_INVALIDO');
     }
     const row = findTicket.get(id);
     const ticket = row && JSON.parse(row.snapshot);
     if (!ticket || !canRead(actor, ticket)) fail(404, 'SERVICIO_NO_ENCONTRADO');
     const { action, eventId, version, assignee, lat, lon, observaciones, motivo } = body;
-    const key = JSON.stringify([actor.id, eventId]);
+    const key = JSON.stringify(channel ? [channel, eventId] : [actor.id, eventId]);
     const fields = [id, action, version, assignee, lat, lon, observaciones];
+    if (channel) fields.push(actor.id);
     if (action === 'DEVOLVER') fields.push(motivo);
     const fingerprint = JSON.stringify(fields);
     const previous = findEvent.get(key);
@@ -101,6 +106,7 @@ function createDemoServer({ database = ':memory:' } = {}) {
       }, now));
     }
     const entry = { action, actor: actor.id, at: now.toISOString(), status: update.status };
+    if (channel) entry.channel = channel;
     if (action === 'DEVOLVER') {
       entry.motivo = motivo.trim();
       entry.observaciones = ticket.custom_observaciones_tecnicas;
@@ -116,10 +122,10 @@ function createDemoServer({ database = ':memory:' } = {}) {
     return result;
   }
 
-  function transition(id, actor, body) {
+  function transition(id, actor, body, channel) {
     db.exec('BEGIN IMMEDIATE');
     try {
-      const result = applyTransition(id, actor, body);
+      const result = applyTransition(id, actor, body, channel);
       db.exec('COMMIT');
       return result;
     } catch (error) {
@@ -133,6 +139,17 @@ function createDemoServer({ database = ':memory:' } = {}) {
       if (req.method === 'GET' && req.url === '/') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         return res.end(page);
+      }
+      if (req.method === 'POST' && req.url === '/api/demo/whatsapp') {
+        if (req.headers['content-type'] !== 'application/json') fail(415, 'FORMATO_INVALIDO');
+        const message = await readBody(req);
+        const actor = identities.get(simulatedSenders.get(message?.sender));
+        if (!actor) fail(403, 'REMITENTE_DEMO_DESCONOCIDO');
+        const { ticket, eventId, version, action, lat, lon, observaciones } = message;
+        if (typeof ticket !== 'string' || !/^[A-Z0-9-]{1,40}$/.test(ticket)) fail(400, 'SERVICIO_REQUERIDO');
+        if (!technicalActions.includes(action)) fail(400, 'ACCION_INVALIDA');
+        const result = transition(ticket, actor, { eventId, version, action, lat, lon, observaciones }, 'whatsapp-demo');
+        return send(res, 200, { ticket, estado: result.status, version: result.version });
       }
       const actor = identities.get(req.headers['x-demo-actor']);
       if (!actor) fail(401, 'IDENTIDAD_DEMO_REQUERIDA');
