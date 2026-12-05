@@ -45,3 +45,25 @@ En el clon, incorporar el paquete al Bench usando la imagen de pruebas y registr
 Para la aceptación en el clon, usar un agente asignado, un segundo agente y un gestor. Probar que dos solicitudes con la misma versión no confirmen dos cambios y verificar en el historial el motivo y las observaciones anteriores. Comprobar los caminos de escritura propios de Helpdesk y el efecto sobre SLA antes de extender el uso. Para volver atrás, restaurar el clon previo a la instalación y su configuración de estados.
 
 Pruebas locales desde la raíz: `python pruebas/test_revision_servidor.py`. Usan Frappe simulado y comprueban el flujo, visibilidad, permisos, versión anterior y guardado directo.
+
+## Reconstrucción y aceptación autenticada
+
+La versión 0.1.0 se instaló manualmente en los seis contenedores Frappe del clon. La prueba desde consola pasó con perfil de gestor y dos técnicos. El sitio también respondió por HTTP y rechazó la consulta de acciones sin sesión. [Evidencia de la instalación](https://github.com/SeguriTIC-Consultores/seguritic-2.0/issues/8#issuecomment-7415032786).
+
+Para recrear esos contenedores, preparar un directorio de compilación que contenga exclusivamente el archivo `Dockerfile.pruebas` y el wheel verificado `seguritic_revision-0.1.0-py3-none-any.whl`. En la VM 901, usar la imagen base local del clon y su huella del paquete publicada. El comando instala el wheel sin llegar a Internet.
+
+```sh
+docker build --network none --pull=false -f Dockerfile.pruebas \
+  --build-arg REVISION_SHA256=55e1aa4da4a9ffdf2acd36691812f2114ba4e34af88e6cf47077d30ac9288eb8 \
+  -t seguritic-frappe:revision-pruebas-0.1.0 .
+```
+
+Usar la imagen en los seis servicios Frappe del Compose de pruebas, conservar los volúmenes y comprobar app, estado y formulario antes de probar. Conservar fuera del clon el respaldo y la configuración previos.
+
+Desde la VM sin red, preparar un ticket ficticio finalizado y asignarlo al técnico de prueba. Su asunto debe empezar por `SeguriTIC ensayo API - `. Configurar las credenciales de prueba de gestor, técnico asignado y segundo técnico en `SEGURITIC_GESTOR`, `SEGURITIC_TECNICO` y `SEGURITIC_OTRO_TECNICO`, respectivamente, usando el formato `api_key:api_secret`. Mantener las credenciales fuera de Git y de la línea de comandos. El guion se conecta exclusivamente al servicio local, ejecuta el recorrido y deja el ticket ficticio cerrado. Si falla después de una escritura, inspeccionar el caso y comenzar de nuevo con otro ticket ficticio.
+
+```sh
+python3 pruebas/aceptacion_revision_api.py --sitio SITIO_AISLADO --ticket ID_FICTICIO
+```
+
+En Desk, comprobar botones según el rol e historial. Para medir SLA, repetir con un ticket ficticio que tenga una política de respuesta y resolución activa. Registrar los tiempos antes de la devolución, durante En corrección y después del cierre, y decidir si debe reanudarse el reloj durante la corrección.

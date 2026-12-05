@@ -1,0 +1,13 @@
+ARG IMAGEN_BASE=seguritic-frappe:v16-helpdesk-hrms
+FROM ${IMAGEN_BASE}
+
+USER root
+WORKDIR /home/frappe/frappe-bench
+COPY seguritic_revision-0.1.0-py3-none-any.whl /tmp/
+ARG REVISION_SHA256
+RUN test -n "$REVISION_SHA256" \
+    && echo "$REVISION_SHA256  /tmp/seguritic_revision-0.1.0-py3-none-any.whl" | sha256sum -c - \
+    && env/bin/python -m pip --disable-pip-version-check install --no-index --no-deps \
+       /tmp/seguritic_revision-0.1.0-py3-none-any.whl \
+    && rm /tmp/seguritic_revision-0.1.0-py3-none-any.whl
+USER frappe
