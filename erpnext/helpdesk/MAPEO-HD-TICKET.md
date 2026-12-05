@@ -63,7 +63,10 @@ Usar la imagen en los seis servicios Frappe del Compose de pruebas, conservar lo
 Desde la VM sin red, preparar un ticket ficticio finalizado y asignarlo al técnico de prueba. Su asunto debe empezar por `SeguriTIC ensayo API - `. Configurar las credenciales de prueba de gestor, técnico asignado y segundo técnico en `SEGURITIC_GESTOR`, `SEGURITIC_TECNICO` y `SEGURITIC_OTRO_TECNICO`, respectivamente, usando el formato `api_key:api_secret`. Mantener las credenciales fuera de Git y de la línea de comandos. El guion se conecta exclusivamente al servicio local, ejecuta el recorrido y deja el ticket ficticio cerrado. Si falla después de una escritura, inspeccionar el caso y comenzar de nuevo con otro ticket ficticio.
 
 ```sh
+python3 pruebas/aceptacion_revision_api.py --sitio SITIO_AISLADO --ticket ID_FICTICIO --solo-lectura
 python3 pruebas/aceptacion_revision_api.py --sitio SITIO_AISLADO --ticket ID_FICTICIO
 ```
+
+El primer comando comprueba que las tres credenciales abren sesiones de cuentas distintas, que el ticket es de prueba y que el gestor y el técnico ven las acciones iniciales esperadas. El segundo repite esa comprobación y ejecuta el flujo completo.
 
 En Desk, comprobar botones según el rol e historial. Para medir SLA, repetir con un ticket ficticio que tenga una política de respuesta y resolución activa. Registrar los tiempos antes de la devolución, durante En corrección y después del cierre, y decidir si debe reanudarse el reloj durante la corrección.

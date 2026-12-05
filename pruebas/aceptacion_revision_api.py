@@ -38,7 +38,7 @@ def cliente(puerto, sitio):
     return llamar
 
 
-def comprobar(llamar, ticket):
+def comprobar(llamar, ticket, *, solo_lectura=False):
     consulta = API + "acciones_disponibles?" + urlencode({"ticket": ticket})
     documento = "/api/resource/HD%20Ticket/" + quote(ticket, safe="")
 
@@ -58,12 +58,26 @@ def comprobar(llamar, ticket):
     def denegado(resultado, mensaje):
         exigir(resultado[0] in {401, 403}, f"{mensaje} (HTTP {resultado[0]})")
 
+    identidades = []
+    for perfil in ("GESTOR", "TECNICO", "OTRO_TECNICO"):
+        identidad = correcto(llamar(perfil, "/api/method/frappe.auth.get_logged_user"),
+                             "Autenticar perfil " + perfil).get("message")
+        exigir(isinstance(identidad, str) and identidad not in {"", "Guest", "Administrator"},
+               "El perfil " + perfil + " requiere una cuenta de prueba individual")
+        identidades.append(identidad)
+    exigir(len(set(identidades)) == 3, "Los tres perfiles deben usar cuentas distintas")
+
     datos = correcto(llamar("GESTOR", documento), "Obtener ticket de prueba")["data"]
     exigir(datos["subject"].startswith(PREFIX) and datos["status"] == TECNICO_FINAL,
            "Se requiere un ticket sintético finalizado con el prefijo de prueba")
     denegado(llamar(None, consulta), "Consulta sin sesión")
     gestor = acciones("GESTOR")
     exigir(set(gestor["acciones"]) == {"devolver", "aprobar"}, "Acciones iniciales del gestor")
+    tecnico = acciones("TECNICO")
+    exigir(tecnico["acciones"] == [], "El técnico no debe poder revisar un servicio finalizado")
+    if solo_lectura:
+        print("Enlace de lectura comprobado con tres cuentas distintas. Ticket ficticio identificado.")
+        return
     version = gestor["version"]
     denegado(revisar("TECNICO", "aprobar", version), "Cierre por el técnico")
     denegado(llamar("TECNICO", documento, "PUT", {"status": "Closed"}), "Cierre por edición directa")
@@ -103,12 +117,13 @@ def main():
     parser.add_argument("--puerto", type=int, default=8080)
     parser.add_argument("--sitio", required=True, help="Nombre de sitio del clon para el encabezado Host")
     parser.add_argument("--ticket", required=True, help="Identificador de un ticket de prueba descartable")
+    parser.add_argument("--solo-lectura", action="store_true", help="Comprobar identidades y ticket sin escribir")
     args = parser.parse_args()
     for role in ("GESTOR", "TECNICO", "OTRO_TECNICO"):
         if not os.environ.get("SEGURITIC_" + role):
             parser.error("Falta la credencial del perfil " + role)
     try:
-        comprobar(cliente(args.puerto, args.sitio), args.ticket)
+        comprobar(cliente(args.puerto, args.sitio), args.ticket, solo_lectura=args.solo_lectura)
     except (RuntimeError, OSError, ValueError, KeyError) as error:
         parser.exit(1, f"Prueba detenida: {error}\n")
 
