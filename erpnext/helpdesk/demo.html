@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SeguriTIC 2.0 | Seguimiento de servicios</title>
+<style>
+  :root { color-scheme: light; background: #f1f5f9; color: #172b40; font: 16px system-ui, sans-serif; }
+  body { margin: 0; }
+  header { background: #14283d; color: white; padding: 1.4rem max(1rem, calc((100% - 65rem) / 2)); }
+  header h1 { margin: 0 0 .4rem; font-size: 1.6rem; }
+  main { max-width: 65rem; margin: auto; padding: 1rem; }
+  section, article { background: white; padding: 1rem; margin: 1rem 0; border: 1px solid #e1e7ee; border-radius: .65rem; }
+  h2 { font-size: 1.2rem; margin: 0 0 .8rem; }
+  label, textarea { display: block; }
+  textarea { width: min(95%, 34rem); min-height: 5rem; }
+  button, select, textarea { font: inherit; margin: .35rem .4rem .35rem 0; padding: .45rem; }
+  button { cursor: pointer; background: #076d70; color: white; border: 0; border-radius: .35rem; }
+  button:disabled { opacity: .6; cursor: wait; }
+  #feedback { color: #8c2c23; }
+  .stats { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; margin: 0; padding: 0; list-style: none; }
+</style>
+<header><h1>SeguriTIC 2.0 · Servicios técnicos</h1>Demo local con datos ficticios</header>
+<main>
+  <label for="actor">Perfil de simulación</label>
+  <select id="actor">
+    <option value="admin">Administración</option>
+    <option value="tech-a">Técnico A</option>
+    <option value="tech-b">Técnico B</option>
+  </select>
+  <button id="refresh" type="button">Actualizar</button>
+  <p id="feedback" role="status"></p>
+  <section><h2>Seguimiento</h2><ul id="stats" class="stats"></ul></section>
+  <div id="tickets"></div>
+</main>
+<script>
+  const byId = id => document.getElementById(id);
+  const profile = byId('actor');
+  const feedback = byId('feedback');
+  const tickets = byId('tickets');
+  const names = { admin: 'Administración', 'tech-a': 'Técnico A', 'tech-b': 'Técnico B' };
+  const stateLabel = { Open: 'Sin asignar', Closed: 'Cerrado' };
+  const active = new Set(['Asignado', 'Aceptado', 'En camino', 'En sitio', 'En corrección']);
+  const actions = {
+    Asignado: ['ACEPTAR', 'Aceptar servicio'],
+    Aceptado: ['EN CAMINO', 'Marcar en camino'],
+    'En camino': ['LLEGUE', 'Registrar llegada'],
+    'En sitio': ['FINALIZAR', 'Finalizar técnicamente'],
+    'En corrección': ['FINALIZAR', 'Enviar corrección a revisión']
+  };
+  const errors = {
+    VERSION_DESACTUALIZADA: 'El servicio cambió. Actualiza el panel antes de continuar.',
+    OBSERVACIONES_REQUERIDAS: 'Escribe las observaciones técnicas.',
+    MOTIVO_INVALIDO: 'Escribe un motivo de devolución de hasta 2000 caracteres.',
+    ACCESO_DENEGADO: 'Este perfil no tiene permiso para esa acción.',
+    TRANSICION_INVALIDA: 'El estado actual no permite esa acción.',
+    SERVICIO_NO_ENCONTRADO: 'El servicio no está disponible para este perfil.'
+  };
+  const dateFormat = new Intl.DateTimeFormat('es-CO', {
+    timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'medium'
+  });
+
+  function element(tag, value) {
+    const node = document.createElement(tag);
+    node.textContent = value;
+    return node;
+  }
+
+  async function api(path, actor, body) {
+    const headers = { 'X-Demo-Actor': actor };
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await fetch(path, { headers, method: body ? 'POST' : 'GET', body: JSON.stringify(body) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(errors[data.error] ?? data.error);
+    return data;
+  }
+
+  function controls(card, ticket, actor, returnForCorrection = false) {
+    let action;
+    let label;
+    const form = document.createElement('form');
+    const inputs = {};
+    if (actor === 'admin' && ticket.status === 'Open') {
+      [action, label] = ['ASIGNAR', 'Asignar servicio'];
+      const assignee = document.createElement('select');
+      for (const id of ['tech-a', 'tech-b']) assignee.add(new Option(names[id], id));
+      const field = element('label', 'Técnico');
+      field.append(assignee);
+      form.append(field);
+      inputs.assignee = assignee;
+    } else if (actor === 'admin' && ticket.status === 'Finalizado Técnico') {
+      [action, label] = returnForCorrection
+        ? ['DEVOLVER', 'Devolver para corrección']
+        : ['APROBAR', 'Aprobar y cerrar'];
+    } else if (actor !== 'admin' && actions[ticket.status]) {
+      [action, label] = actions[ticket.status];
+    } else {
+      return;
+    }
+    if (action === 'FINALIZAR' || action === 'DEVOLVER') {
+      const notes = document.createElement('textarea');
+      notes.required = true;
+      notes.maxLength = 2000;
+      const isReturn = action === 'DEVOLVER';
+      const field = element('label', isReturn ? 'Motivo de devolución' : 'Observaciones técnicas');
+      field.append(notes);
+      form.append(field);
+      inputs[isReturn ? 'motivo' : 'observaciones'] = notes;
+    }
+    let channel;
+    if (actor !== 'admin') {
+      channel = document.createElement('select');
+      channel.add(new Option('Panel', 'panel'));
+      channel.add(new Option('WhatsApp simulado', 'whatsapp'));
+      const field = element('label', 'Canal de prueba');
+      field.append(channel);
+      form.append(field);
+    }
+    const button = element('button', label);
+    form.append(button);
+    card.append(form);
+    let pending;
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const fields = Object.fromEntries(Object.entries(inputs).map(([key, node]) => [key, node.value]));
+      // Coordinates are synthetic and deliberately unrelated to the user's location.
+      if (action === 'LLEGUE' || action === 'FINALIZAR') Object.assign(fields, { lat: 0, lon: 0 });
+      const whatsapp = channel?.value === 'whatsapp';
+      const signature = JSON.stringify([whatsapp, fields]);
+      if (pending?.signature !== signature) pending = { signature, eventId: crypto.randomUUID() };
+      button.disabled = true;
+      feedback.textContent = '';
+      try {
+        const body = { ...fields, action, eventId: pending.eventId, version: ticket.version };
+        if (whatsapp) {
+          await api('/api/demo/whatsapp', actor, { ...body, ticket: ticket.id, sender: 'sim-' + actor });
+        } else {
+          await api('/api/services/' + ticket.id + '/actions', actor, body);
+        }
+        await refresh();
+      } catch (error) {
+        if (actor === profile.value) feedback.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  }
+
+  let request = 0;
+  async function refresh() {
+    const current = ++request;
+    const actor = profile.value;
+    feedback.textContent = '';
+    tickets.replaceChildren();
+    byId('stats').replaceChildren();
+    try {
+      const rows = await api('/api/services', actor);
+      if (current !== request) return;
+      const count = status => rows.filter(row => row.status === status).length;
+      const metrics = [
+        ['Servicios', rows.length], ['Sin asignar', count('Open')],
+        ['En operación', rows.filter(row => active.has(row.status)).length],
+        ['Por revisar', count('Finalizado Técnico')], ['Cerrados', count('Closed')]
+      ];
+      for (const [label, value] of metrics) byId('stats').append(element('li', label + ' · ' + value));
+      if (!rows.length) tickets.append(element('p', 'Este perfil no tiene servicios asignados.'));
+      for (const ticket of rows) {
+        const card = document.createElement('article');
+        card.append(
+          element('h2', ticket.id + ' · ' + ticket.subject),
+          element('p', (stateLabel[ticket.status] ?? ticket.status) + ' · ' + (names[ticket.assignee] ?? 'Sin técnico'))
+        );
+        if (ticket.custom_observaciones_tecnicas) {
+          card.append(element('h3', 'Observaciones técnicas'), element('p', ticket.custom_observaciones_tecnicas));
+        }
+        controls(card, ticket, actor);
+        if (actor === 'admin' && ticket.status === 'Finalizado Técnico') controls(card, ticket, actor, true);
+        if (ticket.history.length) {
+          const history = document.createElement('ol');
+          for (const item of ticket.history) {
+            const source = item.channel === 'whatsapp-demo' ? ' · WhatsApp simulado' : '';
+            const entry = element('li', (stateLabel[item.status] ?? item.status) + ' · ' +
+              names[item.actor] + ' · ' + dateFormat.format(new Date(item.at)) + source);
+            if (item.motivo) entry.append(element('p', 'Motivo de devolución: ' + item.motivo));
+            if (item.observaciones) entry.append(element('p', 'Observaciones: ' + item.observaciones));
+            history.append(entry);
+          }
+          card.append(element('h3', 'Historial'), history);
+        }
+        tickets.append(card);
+      }
+    } catch (error) {
+      if (current === request) feedback.textContent = error.message;
+    }
+  }
+  profile.addEventListener('change', refresh);
+  byId('refresh').addEventListener('click', refresh);
+  refresh();
+</script>
+</html>

@@ -1,0 +1,327 @@
+{
+  "name": "WhatsApp - Simulador Tecnicos [enlace Helpdesk pruebas]",
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "seguritic-whatsapp-helpdesk-pruebas",
+        "authentication": "headerAuth",
+        "options": {},
+        "responseMode": "responseNode"
+      },
+      "id": "66f4a834-9248-5983-ad6f-35d9c2a4cfef",
+      "webhookId": "023539be-d545-451f-b457-3561bc6d8b4c"
+    },
+    {
+      "name": "Interpretar Accion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json.body || {};\nconst invalid = (error) => [{ json: { valid: false, status: 400, response: { error } } }];\nconst { ticket, eventId, version, lat, lon } = input;\nif (typeof ticket !== 'string' || !ticket.trim()) return invalid('TICKET_REQUERIDO');\nif (typeof eventId !== 'string' || !/^[A-Za-z0-9._:-]{1,160}$/.test(eventId)) return invalid('EVENTO_INVALIDO');\nif (typeof version !== 'string' || !version.trim()) return invalid('VERSION_REQUERIDA');\n\nconst accion = typeof input.action === 'string'\n  ? input.action.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').trim().toUpperCase()\n  : '';\nif (!['ACEPTAR', 'EN CAMINO', 'LLEGUE', 'FINALIZAR'].includes(accion)) return invalid('ACCION_INVALIDA');\n\nconst payload = { ticket: ticket.trim(), accion, evento: eventId, version };\nif (accion === 'LLEGUE' || accion === 'FINALIZAR') {\n  if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {\n    return invalid('GPS_INVALIDO');\n  }\n  Object.assign(payload, { lat, lon });\n}\nif (accion === 'FINALIZAR') {\n  const observacion = typeof input.observaciones === 'string' ? input.observaciones.trim() : '';\n  if (!observacion || observacion.length > 2000) return invalid('OBSERVACION_INVALIDA');\n  payload.observacion = observacion;\n}\nreturn [{ json: { valid: true, payload } }];"
+      },
+      "id": "62bd63df-ae21-5aa6-818e-c08026cbb56b"
+    },
+    {
+      "name": "Entrada válida",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d319e073-065b-4a94-ba6d-64b6fc0f04b9",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "4689ebd3-2661-4ea4-8478-318ed0e56ccb"
+    },
+    {
+      "name": "Actualizar ticket ERPNext",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://helpdesk-pruebas.invalid/api/method/seguritic_revision.revision_servidor.registrar_accion_tecnica",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $(\"Interpretar Accion\").first().json.payload }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "autodetect"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "bab7ab78-b9e3-57b9-9c0a-78110f4ee432",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Fallo transitorio",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c43d2f04-59c1-47a2-a4c6-afdbfd76ba6d",
+              "leftValue": "={{ [408, 429, 500, 502, 503, 504].includes($json.statusCode) || /ETIMEDOUT|ECONNRESET|EAI_AGAIN|ECONNREFUSED|timeout|timed out|socket hang up/i.test(typeof $json.error === 'string' ? $json.error : ($json.error?.message || '')) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "18d9241f-ea37-4eac-bbee-80b2fe62aa50"
+    },
+    {
+      "name": "Esperar un segundo",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1120,
+        -140
+      ],
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "5c16eb46-b268-4c09-9c8f-929856a7d204"
+    },
+    {
+      "name": "Reintentar acción ERPNext",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        1344,
+        -140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://helpdesk-pruebas.invalid/api/method/seguritic_revision.revision_servidor.registrar_accion_tecnica",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $(\"Interpretar Accion\").first().json.payload }}",
+        "options": {
+          "timeout": 5000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true,
+              "responseFormat": "autodetect"
+            }
+          }
+        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "a94a124e-f585-4293-9fec-ec2ec559c2a4",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "name": "Preparar respuesta Helpdesk",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1568,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const { statusCode, body, error } = $input.first().json;\nconst message = body?.message;\nif (statusCode >= 200 && statusCode < 300 && message && typeof message === 'object' &&\n    typeof message.ticket === 'string' && typeof message.status === 'string' && typeof message.version === 'string') {\n  return [{ json: { status: 200, response: { message } } }];\n}\n\nconst exception = body?.exc_type;\nlet status = 502;\nlet code = 'HELPDESK_RESPUESTA_INVALIDA';\nif ([401, 403].includes(statusCode) || exception === 'PermissionError') {\n  status = 403;\n  code = 'ACCION_NO_AUTORIZADA';\n} else if (statusCode === 404 || exception === 'DoesNotExistError') {\n  status = 404;\n  code = 'TICKET_NO_ENCONTRADO';\n} else if (statusCode === 409 || ['TimestampMismatchError', 'ValidationError', 'DuplicateEntryError'].includes(exception)) {\n  status = 409;\n  code = 'CONFLICTO_HELPDESK';\n} else if ([400, 422].includes(statusCode)) {\n  status = 400;\n  code = 'ACCION_INVALIDA';\n} else if ([408, 429, 500, 502, 503, 504].includes(statusCode) || error) {\n  status = 503;\n  code = 'HELPDESK_NO_DISPONIBLE';\n}\nreturn [{ json: { status, response: { error: code } } }];"
+      },
+      "id": "256a7c46-aff0-4499-abf9-b3c430c6a619"
+    },
+    {
+      "name": "Responder webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1792,
+        160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.response }}",
+        "options": {
+          "responseCode": "={{ $json.status }}"
+        }
+      },
+      "id": "c78ac9c3-bf8a-4ced-aeba-b4048ff60839"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Interpretar Accion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar Accion": {
+      "main": [
+        [
+          {
+            "node": "Entrada válida",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Entrada válida": {
+      "main": [
+        [
+          {
+            "node": "Actualizar ticket ERPNext",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Actualizar ticket ERPNext": {
+      "main": [
+        [
+          {
+            "node": "Fallo transitorio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallo transitorio": {
+      "main": [
+        [
+          {
+            "node": "Esperar un segundo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Preparar respuesta Helpdesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Esperar un segundo": {
+      "main": [
+        [
+          {
+            "node": "Reintentar acción ERPNext",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reintentar acción ERPNext": {
+      "main": [
+        [
+          {
+            "node": "Preparar respuesta Helpdesk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar respuesta Helpdesk": {
+      "main": [
+        [
+          {
+            "node": "Responder webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
