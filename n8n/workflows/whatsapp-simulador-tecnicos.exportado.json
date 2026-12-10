@@ -1,0 +1,150 @@
+{
+  "name": "WhatsApp - Simulador Tecnicos [exportación saneada]",
+  "nodes": [
+    {
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "seguritic-whatsapp-pruebas",
+        "authentication": "headerAuth",
+        "options": {}
+      },
+      "id": "1b582505-191a-5e39-b54b-bb12704ac623"
+    },
+    {
+      "name": "Interpretar Accion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst input = $input.first().json.body || {};\n\nconst ticket = String(input.ticket || '').trim();\n\nif (!ticket) {\n  throw new Error('Falta el número del ticket');\n}\n\nconst action = String(input.action || '')\n  .normalize('NFD')\n  .replace(/[\\u0300-\\u036f]/g, '')\n  .trim()\n  .toUpperCase();\n\nconst transitions = {\n  'ACEPTAR': {\n    status: 'Aceptado',\n    field: 'custom_fecha_aceptacion'\n  },\n  'EN CAMINO': {\n    status: 'En camino',\n    field: 'custom_fecha_en_camino'\n  },\n  'LLEGUE': {\n    status: 'En sitio',\n    field: 'custom_fecha_llegada'\n  },\n  'FINALIZAR': {\n    status: 'Finalizado Técnico',\n    field: 'custom_fecha_finalizacion_tecnica'\n  }\n};\n\nconst t = transitions[action];\n\nif (!t) {\n  throw new Error('Acción no válida: ' + action);\n}\n\nconst now = new Intl.DateTimeFormat('sv-SE', {\n  timeZone: 'America/Bogota',\n  year: 'numeric',\n  month: '2-digit',\n  day: '2-digit',\n  hour: '2-digit',\n  minute: '2-digit',\n  second: '2-digit',\n  hour12: false\n}).format(new Date());\n\nconst update_data = {\n  status: t.status,\n  [t.field]: now\n};\n\n// GPS obligatorio para llegada y finalización\nif (action === 'LLEGUE' || action === 'FINALIZAR') {\n  if (\n    input.lat === undefined ||\n    input.lon === undefined ||\n    input.lat === '' ||\n    input.lon === ''\n  ) {\n    throw new Error('Debes enviar la ubicación GPS');\n  }\n\n  const lat = Number(input.lat);\n  const lon = Number(input.lon);\n\n  if (\n    !Number.isFinite(lat) ||\n    !Number.isFinite(lon) ||\n    lat < -90 || lat > 90 ||\n    lon < -180 || lon > 180\n  ) {\n    throw new Error('Coordenadas GPS inválidas');\n  }\n\n  if (action === 'LLEGUE') {\n    update_data.custom_latitud_llegada = lat;\n    update_data.custom_longitud_llegada = lon;\n  }\n\n  if (action === 'FINALIZAR') {\n    update_data.custom_latitud_salida = lat;\n    update_data.custom_longitud_salida = lon;\n  }\n}\n\n// Observaciones obligatorias al finalizar\nif (action === 'FINALIZAR') {\n  const observaciones = String(input.observaciones || '').trim();\n\n  if (!observaciones) {\n    throw new Error('Debes registrar las observaciones del servicio');\n  }\n\n  update_data.custom_observaciones_tecnicas = observaciones;\n}\n\nreturn [{\n  json: {\n    ticket,\n    action,\n    update_data\n  }\n}];\n"
+      },
+      "id": "0ab4d8c4-c3c1-5020-b4d4-de04c08dec61"
+    },
+    {
+      "name": "Consultar ticket ERPNext",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "url": "https://helpdesk-pruebas.invalid/api/resource/HD%20Ticket",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "fields",
+              "value": "[\"name\",\"status\",\"_assign\"]"
+            },
+            {
+              "name": "filters",
+              "value": "={{ JSON.stringify([[\"name\", \"=\", $json.ticket]]) }}"
+            },
+            {
+              "name": "limit_page_length",
+              "value": "1"
+            }
+          ]
+        },
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "fa190247-77c3-5e00-9614-18ce38ea763d"
+    },
+    {
+      "name": "Validar transicion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst accion = $('Interpretar Accion').first().json;\nconst entrada = $('Webhook').first().json.body || {};\nconst ticket = $input.first().json.data[0];\n\nif (!ticket) {\n  throw new Error('No se encontró el ticket');\n}\n\n// Identidad simulada del técnico\nconst tecnico = String(entrada.simulated_user || '')\n  .trim()\n  .toLowerCase();\n\nif (!tecnico) {\n  throw new Error('Falta identificar al técnico');\n}\n\n// Técnicos asignados al ticket\nconst asignados = Array.isArray(ticket._assign)\n  ? ticket._assign\n  : JSON.parse(ticket._assign || '[]');\n\nif (!asignados.some(u => u.toLowerCase() === tecnico)) {\n  throw new Error(\n    'ACCESO DENEGADO: este técnico no está asignado al ticket'\n  );\n}\n\n// Validar el orden de las actividades\nconst permitidos = {\n  'ACEPTAR': ['Open', 'Asignado'],\n  'EN CAMINO': ['Aceptado'],\n  'LLEGUE': ['En camino'],\n  'FINALIZAR': ['En sitio']\n};\n\nif (!(permitidos[accion.action] || []).includes(ticket.status)) {\n  throw new Error(\n    `Transición no permitida: ${ticket.status} → ${accion.action}`\n  );\n}\n\nreturn [{\n  json: {\n    ...accion,\n    tecnico_validado: tecnico,\n    estado_anterior: ticket.status\n  }\n}];\n"
+      },
+      "id": "25c6a0bf-e775-5c56-b3fd-2f06194b1e73"
+    },
+    {
+      "name": "Actualizar ticket ERPNext",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        896,
+        0
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://helpdesk-pruebas.invalid/api/resource/HD%20Ticket/{{$json.ticket}}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{$json.update_data}}",
+        "options": {},
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth"
+      },
+      "id": "641aded5-9e5f-54ba-b4e9-3067f9f62902"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Interpretar Accion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Interpretar Accion": {
+      "main": [
+        [
+          {
+            "node": "Consultar ticket ERPNext",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar ticket ERPNext": {
+      "main": [
+        [
+          {
+            "node": "Validar transicion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar transicion": {
+      "main": [
+        [
+          {
+            "node": "Actualizar ticket ERPNext",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
