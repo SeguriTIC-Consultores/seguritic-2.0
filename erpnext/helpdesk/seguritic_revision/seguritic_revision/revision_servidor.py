@@ -1,5 +1,9 @@
 """Revisión administrativa de servicios en Frappe Helpdesk."""
 
+import hashlib
+import json
+import math
+import re
 from html import escape
 
 import frappe
@@ -18,6 +22,13 @@ _REGLAS = {
 
 # Solo la función de servidor puede marcar un documento con este objeto.
 _REVISION_AUTORIZADA = object()
+_EVENTO_TECNICO = "SeguriTIC Evento Tecnico"
+_PASOS = {
+    "ACEPTAR": ("Asignado", "Aceptado", "custom_fecha_aceptacion"),
+    "EN CAMINO": ("Aceptado", "En camino", "custom_fecha_en_camino"),
+    "LLEGUE": ("En camino", "En sitio", "custom_fecha_llegada"),
+    "FINALIZAR": ("En sitio", FINALIZADO, "custom_fecha_finalizacion_tecnica"),
+}
 
 
 def validar_guardado(doc, method=None):
@@ -111,3 +122,61 @@ def revisar(ticket: str, accion: str, version: str, observacion: str = ""):
         doc.add_comment("Comment", text=detalle)
     doc.reload()
     return {"ticket": doc.name, "status": doc.status, "version": str(doc.modified)}
+
+
+@frappe.whitelist(methods=["POST"])
+def registrar_accion_tecnica(ticket, accion, version, evento, lat=None, lon=None, observacion=""):
+    """Punto de entrada de pruebas para sesiones vinculadas al técnico."""
+    if (not all(isinstance(value, str) and value for value in (ticket, accion, version, evento))
+            or accion not in _PASOS or not re.fullmatch(r"[A-Za-z0-9._:-]{1,160}", evento)):
+        frappe.throw("Evento técnico inválido.")
+
+    update = {}
+    if accion in {"LLEGUE", "FINALIZAR"}:
+        for value, maximum in ((lat, 90), (lon, 180)):
+            if type(value) not in (int, float) or not -maximum <= value <= maximum or not math.isfinite(value):
+                frappe.throw("Las coordenadas del servicio son inválidas.")
+        suffix = "llegada" if accion == "LLEGUE" else "salida"
+        update[f"custom_latitud_{suffix}"] = lat
+        update[f"custom_longitud_{suffix}"] = lon
+    if accion == "FINALIZAR":
+        observacion = observacion.strip() if isinstance(observacion, str) else ""
+        if not observacion or len(observacion) > 2000:
+            frappe.throw("Escribe una observación técnica de entre 1 y 2000 caracteres.")
+        update["custom_observaciones_tecnicas"] = observacion
+
+    actor = frappe.session.user
+    if not actor or actor == "Guest" or "Agent" not in frappe.get_roles(actor):
+        frappe.throw("La acción requiere una sesión de agente.", frappe.PermissionError)
+    doc = frappe.get_doc("HD Ticket", ticket, for_update=True)
+    doc.check_permission("write")
+    if not _asignacion(doc, actor, bloquear=True):
+        frappe.throw("La acción corresponde al técnico asignado.", frappe.PermissionError)
+
+    event_key = hashlib.sha256(evento.encode()).hexdigest()
+    payload = json.dumps([ticket, actor, accion, version, update], sort_keys=True, ensure_ascii=False)
+    fingerprint = hashlib.sha256(payload.encode()).hexdigest()
+    previous = frappe.db.get_value(_EVENTO_TECNICO, event_key,
+                                   ["huella", "respuesta"], as_dict=True, for_update=True)
+    if previous:
+        if previous.huella != fingerprint:
+            frappe.throw("El identificador ya se utilizó para otro evento.", frappe.ValidationError)
+        return json.loads(previous.respuesta)
+    if str(doc.modified) != version:
+        frappe.throw("El servicio cambió. Recarga antes de reintentar.", frappe.TimestampMismatchError)
+    origen, destino, fecha = _PASOS[accion]
+    if doc.status != origen:
+        frappe.throw("El estado actual no permite esta acción.")
+    doc.update(update)
+    doc.set(fecha, frappe.utils.now_datetime())
+    doc.status = destino
+    doc.save()
+    doc.add_comment("Comment", text=f"Acción técnica desde n8n: {escape(accion)}")
+    doc.reload()
+    result = {"ticket": doc.name, "status": doc.status, "version": str(doc.modified)}
+    frappe.get_doc({
+        "doctype": _EVENTO_TECNICO,
+        "huella": fingerprint,
+        "respuesta": json.dumps(result, ensure_ascii=False),
+    }).insert(set_name=event_key, ignore_permissions=True)
+    return result

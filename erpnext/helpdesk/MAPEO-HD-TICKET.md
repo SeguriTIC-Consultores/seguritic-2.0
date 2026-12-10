@@ -93,3 +93,9 @@ Para construir la imagen 0.1.1, indicar `REVISION_WHEEL` con el archivo de esa v
 Pruebas de las interfaces con contexto simulado: `node --test pruebas/revision-interfaz.test.cjs`. Después de instalar, recorrer devolución, corrección y cierre en el portal real con los roles del clon. Comprobar también el guardado directo a Closed y Resolved desde los estados operativos.
 
 Verificación de 0.1.1 en VM 901: el paquete se instaló mediante la imagen local de pruebas y el override `erpnext-revision-011.override.yml`. El único formulario activo para agentes de HD Ticket es «SeguriTIC Revision de agentes». La consulta autenticada de un ticket por la API nativa de Helpdesk devolvió HTTP 200 e incluyó el script de SeguriTIC. La consulta de acciones por POST también respondió HTTP 200. En una transacción revertida, Helpdesk rechazó los saltos directos de En sitio a Closed y Resolved. Queda pendiente el recorrido visual con los botones del portal.
+
+### Enlace candidato de n8n, versión 0.1.2
+
+En una copia del flujo «WhatsApp - Simulador Tecnicos», el nodo de actualización debe enviar POST a `/api/method/seguritic_revision.revision_servidor.registrar_accion_tecnica`. Usar una sesión o credencial del agente asignado en pruebas. Enviar `ticket`, `accion`, `version` (el valor de `modified` del contexto original), `evento` (identificador estable), y `lat`, `lon`, `observacion` cuando se requieran. Un reintento debe conservar la versión y el contenido originales. El servidor verifica permiso de escritura y asignación activa, y guarda la huella del evento y su respuesta en la misma transacción del ticket.
+
+La versión de pruebas necesita migrar el esquema para instalar `SeguriTIC Evento Tecnico`. Probar en VM 901 con un ticket sintético y las identidades de pruebas antes de enlazar el clon de n8n. El canal oficial queda sujeto a verificar firma y resolver la identidad del remitente sin aceptar identificadores de usuario declarados en mensajes.

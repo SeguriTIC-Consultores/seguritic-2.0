@@ -1,0 +1,14 @@
+{
+  "doctype": "DocType",
+  "name": "SeguriTIC Evento Tecnico",
+  "module": "SeguriTIC Revision",
+  "engine": "InnoDB",
+  "field_order": ["huella", "respuesta"],
+  "fields": [
+    {"fieldname": "huella", "fieldtype": "Data", "label": "Huella del evento", "reqd": 1},
+    {"fieldname": "respuesta", "fieldtype": "Small Text", "label": "Respuesta original", "reqd": 1}
+  ],
+  "permissions": [],
+  "sort_field": "creation",
+  "sort_order": "DESC"
+}

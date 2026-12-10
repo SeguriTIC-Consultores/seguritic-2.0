@@ -36,6 +36,12 @@ class Ticket:
         self.can_write = True
         self.snapshot()
 
+    def update(self, values):
+        self.__dict__.update(values)
+
+    def set(self, field, value):
+        setattr(self, field, value)
+
     def snapshot(self):
         self.previous = SimpleNamespace(
             status=self.status,
@@ -73,15 +79,18 @@ class RevisionTest(unittest.TestCase):
         self.roles = {"gestor": ["Agent Manager"], "tecnico": ["Agent"], "otro": ["Agent"]}
         self.assignee = "tecnico"
         self.lock_checks = []
+        self.events = {}
         frappe = SimpleNamespace(
             whitelist=lambda **options: lambda fn: fn,
             throw=self.throw,
             PermissionError=PermissionError,
             TimestampMismatchError=Stale,
+            ValidationError=Invalid,
             session=self.session,
             get_roles=lambda actor: self.roles.get(actor, []),
             get_doc=self.get_doc,
             db=SimpleNamespace(get_value=self.get_assignment),
+            utils=SimpleNamespace(now_datetime=lambda: "ahora"),
         )
         with patch.dict(sys.modules, {"frappe": frappe}):
             self.app = runpy.run_path(str(MODULE))
@@ -91,13 +100,23 @@ class RevisionTest(unittest.TestCase):
     def throw(message, error=Invalid):
         raise error(message)
 
-    def get_doc(self, doctype, ticket, *, for_update=False):
+    def get_doc(self, doctype, ticket=None, *, for_update=False):
+        if isinstance(doctype, dict):
+            self.assertEqual(doctype["doctype"], "SeguriTIC Evento Tecnico")
+            def insert(*, set_name, ignore_permissions):
+                self.assertTrue(ignore_permissions)
+                self.assertNotIn(set_name, self.events)
+                self.events[set_name] = SimpleNamespace(**doctype)
+            return SimpleNamespace(insert=insert)
         self.assertEqual((doctype, ticket), ("HD Ticket", "DEMO-001"))
         self.lock_checks.append(for_update)
         self.ticket.snapshot()
         return self.ticket
 
-    def get_assignment(self, doctype, filters, field, *, for_update):
+    def get_assignment(self, doctype, filters, field, *, for_update, as_dict=False):
+        if doctype == "SeguriTIC Evento Tecnico":
+            self.assertTrue(for_update and as_dict)
+            return self.events.get(filters)
         self.assertEqual((doctype, field), ("ToDo", "name"))
         self.assertEqual(filters["reference_name"], self.ticket.name)
         self.assertEqual(filters["status"], "Open")
@@ -170,6 +189,32 @@ class RevisionTest(unittest.TestCase):
         self.ticket.previous.status = "Open"
         self.ticket.status = "Resolved"
         self.ticket.save()
+
+    def test_technical_action_authentication_replay_and_finalization(self):
+        action = self.app["registrar_accion_tecnica"]
+        self.ticket.status = "Asignado"
+        self.session.user = "otro"
+        with self.assertRaises(PermissionError):
+            action(self.ticket.name, "ACEPTAR", "1", "evento-1")
+        self.session.user = "tecnico"
+        first = action(self.ticket.name, "ACEPTAR", "1", "evento-1")
+        self.assertEqual(first["status"], "Aceptado")
+        self.assertEqual(action(self.ticket.name, "ACEPTAR", "1", "evento-1"), first)
+        with self.assertRaises(Invalid):
+            action(self.ticket.name, "EN CAMINO", "2", "evento-1")
+        with self.assertRaises(Stale):
+            action(self.ticket.name, "EN CAMINO", "1", "evento-2")
+        action(self.ticket.name, "EN CAMINO", "2", "evento-2")
+        with self.assertRaises(Invalid):
+            action(self.ticket.name, "LLEGUE", "3", "evento-3", True, 0)
+        action(self.ticket.name, "LLEGUE", "3", "evento-3", 0, 0)
+        with self.assertRaises(Invalid):
+            action(self.ticket.name, "FINALIZAR", "4", "evento-4", 0, 0)
+        final = action(self.ticket.name, "FINALIZAR", "4", "evento-4", 0, 0, "Trabajo realizado")
+        self.assertEqual(final["status"], self.app["FINALIZADO"])
+        self.assertEqual(self.ticket.custom_observaciones_tecnicas, "Trabajo realizado")
+        self.assertEqual(len(self.events), 4)
+        self.assertEqual(len(self.ticket.comments), 4)
 
 
 if __name__ == "__main__":
